@@ -44,6 +44,7 @@ for (const config of correct) {
   if (remaining <= 0) throw new Error('Correct models exceeded 300 seconds')
   const directory = config === 'JournalAdoptionLifecycle.cfg' ? mkdtempSync(join(tmpdir(), 'lifecycle-')) : null
   const graph = directory === null ? null : join(directory, 'lifecycle.dot')
+  const modelStarted = Date.now()
   const result = run(config, remaining, graph === null ? [] : ['-dump', 'dot,actionlabels', graph])
   const count = result.output.match(/^[\d,]+ states generated, ([\d,]+) distinct states found, 0 states left on queue\.$/m)
   if (result.status !== 0 || !result.output.includes('Model checking completed. No error has been found.') ||
@@ -52,6 +53,7 @@ for (const config of correct) {
   }
   process.stdout.write(`${config}: ${expected[config]} distinct states, passed\n`)
   if (graph !== null) {
+    process.stdout.write(`Lifecycle graph generated in ${Date.now() - modelStarted} ms\n`)
     process.stdout.write(`LIFECYCLE_DOT_GZIP_BASE64=${gzipSync(readFileSync(graph)).toString('base64')}\n`)
     rmSync(directory, { recursive: true })
   }
