@@ -1230,6 +1230,41 @@ describe('multiplayer brewing over protocol 12', () => {
   it.each([
     { _tag: 'collect', bottleIndex: 0 } as const,
     { _tag: 'drink', slot: 4 } as const,
+  ])('sends $._tag after a deferred open behind another command', async (action) => {
+    const harness = await makeMultiplayerClientHarness()
+    const sent = vi.spyOn(runtimeOf(harness).host, 'enqueueOutbound')
+    Effect.runSync(harness.client.requestBrewing({ _tag: 'drink', slot: 0 }))
+    openStand(harness, OTHER_STAND)
+    Effect.runSync(harness.client.requestBrewing({ _tag: 'open' }))
+    expect(Effect.runSync(harness.client.requestBrewing(action))).toBe(true)
+    harness.deliver({ _tag: 'DrinkPotionCommandAccepted', commandId: harness.commandIds.commandIdFor('brewing', 1), revision: 1 })
+    expect(sent).toHaveBeenLastCalledWith(expect.objectContaining({ _tag: 'BrewingCommand', action: { _tag: 'open' } }))
+    harness.deliver({ _tag: 'BrewingCommandAccepted', commandId: harness.commandIds.commandIdFor('brewing', 2), revision: 2 })
+    expect(sent).toHaveBeenCalledTimes(3)
+    expect(sent).toHaveBeenLastCalledWith(expect.objectContaining(action._tag === 'drink'
+      ? { _tag: 'DrinkPotionCommand', slot: action.slot, expectedRevision: 2 }
+      : { _tag: 'BrewingCommand', action, at: OTHER_STAND, expectedRevision: 2 }))
+  })
+
+  it.each([
+    { _tag: 'collect', bottleIndex: 0 } as const,
+    { _tag: 'drink', slot: 4 } as const,
+  ])('does not retain $._tag before the handshake', async (action) => {
+    const harness = await makeMultiplayerClientHarness()
+    const sent = vi.spyOn(runtimeOf(harness).host, 'enqueueOutbound')
+    harness.context.state.multiplayerHandshakeComplete = false
+    openStand(harness)
+    Effect.runSync(harness.client.requestBrewing({ _tag: 'open' }))
+    expect(Effect.runSync(harness.client.requestBrewing(action))).toBe(false)
+    harness.context.state.multiplayerHandshakeComplete = true
+    Effect.runSync(harness.client.drainMultiplayerInbound())
+    harness.deliver({ _tag: 'BrewingCommandAccepted', commandId: harness.commandIds.commandIdFor('brewing', 1), revision: 1 })
+    expect(sent).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([
+    { _tag: 'collect', bottleIndex: 0 } as const,
+    { _tag: 'drink', slot: 4 } as const,
   ].flatMap((action) => (['close', 'switch', 'reject'] as const).map((reason) => ({ action, reason }))))(
     'discards pending $action._tag on $reason', async ({ action, reason }) => {
       const harness = await makeMultiplayerClientHarness()

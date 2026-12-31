@@ -1698,10 +1698,10 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
         if (multiplayer === undefined) return false
         if (!clientContext.state.multiplayerHandshakeComplete || pendingBrewingCommand !== null || pendingDrinkCommand !== null) {
           const at = clientContext.state.activeBrewingStandAt
-          if (!clientContext.state.multiplayerClosed && at !== undefined && clientContext.state.brewingOpen.get() && pendingBrewingCommand?.action._tag === 'open') {
+          if (!clientContext.state.multiplayerClosed && clientContext.state.multiplayerHandshakeComplete && at !== undefined && clientContext.state.brewingOpen.get()) {
             const world = WorldId.make(yield* appliedAs('brewing stand', clientContext.services.playerApi.dimension))
             const target = brewingStandKey(world, at)
-            if ((target === brewingStandKey(pendingBrewingCommand.world, pendingBrewingCommand.at)
+            if (((pendingBrewingCommand?.action._tag === 'open' && target === brewingStandKey(pendingBrewingCommand.world, pendingBrewingCommand.at))
               || (deferredBrewingOpen !== null && target === brewingStandKey(deferredBrewingOpen.world, deferredBrewingOpen.at)))
               && deferredBrewingOperation === null) {
               deferredBrewingOperation = { action, world, at: { ...at }, item: clientContext.services.playerSlotStack(action.slot)?.item }
@@ -1741,8 +1741,8 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
       }
       const insert = action._tag === 'insert-bottle' || action._tag === 'insert-fuel' || action._tag === 'insert-ingredient'
       const target = brewingStandKey(world, at)
-      const opening = pendingBrewingCommand?.action._tag === 'open'
-        && (target === brewingStandKey(pendingBrewingCommand.world, pendingBrewingCommand.at)
+      const opening = clientContext.state.multiplayerHandshakeComplete
+        && ((pendingBrewingCommand?.action._tag === 'open' && target === brewingStandKey(pendingBrewingCommand.world, pendingBrewingCommand.at))
           || (deferredBrewingOpen !== null && target === brewingStandKey(deferredBrewingOpen.world, deferredBrewingOpen.at)))
       if (action._tag !== 'open' && (insert || (action._tag === 'collect' && opening))
         && (!clientContext.state.multiplayerHandshakeComplete || pendingBrewingCommand !== null || pendingDrinkCommand !== null)) {
