@@ -205,7 +205,7 @@ for (const { liquid, reach, secs } of [{ liquid: 'water', reach: 7, secs: 15 }, 
   test(`L-05 ${liquid} flows ${String(reach)} blocks from its source`, { tag: ['@catalog:t1/L-05'] }, async ({ page }) => {
     const source = cell(8, 7)
     await openPlatform(page, {
-      player: { x: 11.5, z: 10.5 },
+      player: { x: 10.5, z: 9.5 },
       blocks: fill(cell(0, 0, Y - 2), cell(15, 15, Y - 2), 'stone'),
       slots: [{ item: `${liquid}_bucket`, count: 1 }],
     })
