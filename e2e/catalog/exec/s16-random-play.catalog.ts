@@ -102,7 +102,7 @@ const whereabouts = ({ pose, entities }: Snapshot): string => {
  * Returns the page to a state that accepts game input: alive, no screen, pointer
  * locked. Reports whether the player had to respawn.
  */
-const resume = async (page: Page): Promise<boolean> => {
+export const resume = async (page: Page): Promise<boolean> => {
   const respawn = page.getByRole('button', { name: 'リスポーン' })
   const died = await respawn.isVisible()
   if (died) await respawn.click()
