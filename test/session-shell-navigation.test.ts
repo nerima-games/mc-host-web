@@ -7,6 +7,7 @@ import type { HostStartup } from '../apps/web/entrypoints/host-startup-errors'
 import { sealSessionJournal } from '../apps/web/session-persistence'
 import { createSessionSaveCoordinator } from '../apps/web/session-save-coordinator'
 import { startHost } from '../apps/web/session-shell'
+import { RequestedSessionNotFoundError } from '../apps/web/platform-adapters'
 import { adoptUnloadJournal, writeUnloadJournal } from '../apps/web/unload-journal'
 import { sessionState } from './fixtures/session-state'
 import { savedArchive } from './helpers/chunk-archive'
@@ -44,6 +45,7 @@ const setup = (boot: Parameters<typeof startHost>[1], locks?: LockManager, start
     navigator: { locks },
     history: { pushState: update, replaceState: update },
     addEventListener: events.addEventListener.bind(events),
+    removeEventListener: events.removeEventListener.bind(events),
     setTimeout: (callback: () => void, delay: number) => { timers.push(callback); due.push(now + delay); return timers.length },
     clearTimeout: (timer: number) => { due[timer - 1] = Infinity },
   })
@@ -140,6 +142,85 @@ describe('session shell navigation', () => {
     shell.events.dispatchEvent(shown)
     expect(shell.location.reload).toHaveBeenCalledOnce()
     expect(boot).not.toHaveBeenCalled()
+  })
+
+  it('reloads once after a released boot failure is restored', async () => {
+    const released = deferred()
+    const boot = vi.fn<Parameters<typeof startHost>[1]>(async (_route, _storage, release) => {
+      const visit = createHostWorldVisit({ window, sessionId: 'world', releaseWorld: release, retainPageLifecycle: () => false })
+      await visit.dispose()
+      released.resolve()
+      return undefined
+    })
+    const shell = setup(boot)
+    await released.promise
+    await vi.waitFor(() => expect(shell.timers.length).toBe(0))
+    await new Promise<void>((resolve) => setTimeout(resolve, 0))
+    shell.events.dispatchEvent(Object.assign(new Event('pagehide'), { persisted: true }))
+    shell.events.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true }))
+    shell.events.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true }))
+    expect(shell.location.reload).toHaveBeenCalledOnce()
+  })
+
+  it('reloads once after a running visit crashes and releases', async () => {
+    let visit: ReturnType<typeof createHostWorldVisit> | undefined
+    const boot = vi.fn<Parameters<typeof startHost>[1]>(async (_route, _storage, release) => {
+      visit = createHostWorldVisit({ window, sessionId: 'world', releaseWorld: release, retainPageLifecycle: () => true })
+      return { quiesce: async () => {}, close: async () => {}, quit: () => {} }
+    })
+    const shell = setup(boot)
+    await vi.waitFor(() => expect(visit).toBeDefined())
+    await visit?.dispose()
+    shell.events.dispatchEvent(Object.assign(new Event('pagehide'), { persisted: true }))
+    shell.events.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true }))
+    shell.events.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true }))
+    expect(shell.location.reload).toHaveBeenCalledOnce()
+  })
+
+  it('does not navigate when only the title load remains after failed boot cleanup', async () => {
+    const titleReady = deferred()
+    vi.mocked(bootTitle).mockImplementationOnce(async () => { await titleReady.promise; return title })
+    const boot = vi.fn<Parameters<typeof startHost>[1]>(async (_route, _storage, release, _search, _signal, _leave, _update, cleanupStarted) => {
+      cleanupStarted()
+      await release()
+      throw new RequestedSessionNotFoundError('missing')
+    })
+    const shell = setup(boot)
+    await vi.waitFor(() => expect(bootTitle).toHaveBeenCalledOnce())
+    shell.advance(4_999)
+    expect(shell.location.assign).not.toHaveBeenCalled()
+    shell.advance(1)
+    await Promise.resolve()
+    expect(shell.location.assign).not.toHaveBeenCalled()
+    titleReady.resolve()
+    await vi.waitFor(() => expect(shell.shown).toHaveBeenCalledOnce())
+    expect(shell.location.search).toBe('?loadError=missing-session')
+  })
+
+  it('navigates at the deadline when browser lock release confirmation is pending', async () => {
+    const confirm = deferred()
+    const releasing = deferred()
+    const request = vi.fn(async (name: string, _options: LockOptions, callback: (lock: Lock | null) => unknown) => {
+      const result = await callback({ name, mode: 'exclusive' })
+      releasing.resolve()
+      await confirm.promise
+      return result
+    }) as unknown as LockManager['request']
+    const boot = vi.fn<Parameters<typeof startHost>[1]>(async (_route, _storage, release, _search, _signal, _leave, _update, cleanupStarted) => {
+      cleanupStarted()
+      await release()
+      throw new RequestedSessionNotFoundError('missing')
+    })
+    const shell = setup(boot, { request, query: async () => ({}) } as LockManager)
+    await releasing.promise
+    shell.advance(4_999)
+    expect(shell.location.assign).not.toHaveBeenCalled()
+    shell.advance(1)
+    await vi.waitFor(() => expect(shell.location.assign).toHaveBeenCalledExactlyOnceWith('./'))
+    expect(shell.shown).not.toHaveBeenCalled()
+    confirm.resolve()
+    await Promise.resolve()
+    expect(shell.shown).not.toHaveBeenCalled()
   })
 
   it('reloads after back-forward cache restoration while the world lock is pending', async () => {

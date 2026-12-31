@@ -7,6 +7,7 @@ import { readFileSync } from 'node:fs'
 import { createHostWorldVisit } from '../apps/web/entrypoints/host-world-visit'
 import { createSessionSaveCoordinator } from '../apps/web/session-save-coordinator'
 import { savedArchive } from './helpers/chunk-archive'
+import * as boot from '../apps/web/entrypoints/host-boot'
 
 const metadata = { name: 'World', mode: 'survival', difficulty: 'normal' } as const
 
@@ -100,6 +101,30 @@ describe('host world visit', () => {
     expect(settled).toBe(true)
     const recorded = await makeVisit([], port).read()
     expect(Option.getOrThrow(recorded)).toMatchObject({ lastPlayedAt: 1_000, playTimeMs: 0 })
+  })
+
+  it('reloads after a preview frame fails before start', async () => {
+    const attributes = new Map<string, string>([['data-mc-compose-boot', 'loading']])
+    const body = { getAttribute: (name: string) => attributes.get(name) ?? null, setAttribute: (name: string, value: string) => { attributes.set(name, value) } }
+    const banner = { textContent: '', setAttribute: () => {} }
+    vi.stubGlobal('document', { body, getElementById: () => banner })
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      const crash = vi.fn()
+      const loading = boot.createHostLoading(crash)
+      loading.failBoot('a frame failed')
+      expect(crash).not.toHaveBeenCalled()
+      const { visit, emit, reload, releaseWorld } = makeVisit([], undefined, () => boot.retainFailedVisit(body, false))
+      await visit.dispose()
+      emit('pagehide', true)
+      emit('pageshow', true)
+      emit('pageshow', true)
+      expect(releaseWorld).toHaveBeenCalledOnce()
+      expect(reload).toHaveBeenCalledOnce()
+    } finally {
+      error.mockRestore()
+      vi.unstubAllGlobals()
+    }
   })
 
   it('reloads after a stopped visit is restored from bfcache', async () => {

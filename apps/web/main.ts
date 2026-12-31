@@ -185,7 +185,7 @@ import {
 } from '@nerima-games/mx-multiplayer'
 import { createHostWorldVisit } from './entrypoints/host-world-visit'
 import type { TitleMenu } from './title-menu'
-import { createHostHotDispose, createHostLoading, markHostRunning, requireCanvas, requireElement, initializeHostSessionControls, startHostSessionDisplay, type HostGameSession } from './entrypoints/host-boot'
+import { createHostHotDispose, createHostLoading, markHostRunning, requireCanvas, requireElement, initializeHostSessionControls, retainFailedVisit, startHostSessionDisplay, type HostGameSession } from './entrypoints/host-boot'
 import { startHost } from './session-shell'
 import { isGameplayHoeItem, isGameplayIgnitionItem, isGameplayUseItemType, isPlaceableGameplayItem, type GameplayItemType } from './entrypoints/host-items'
 import { clampDelta, FIRST_FRAME_SECS, JUMP_SPEED_M_PER_S, PLAYER_STEP_HEIGHT_M, SPRINT_SPEED_M_PER_S, WALK_SPEED_M_PER_S } from './entrypoints/host-tuning'
@@ -484,7 +484,7 @@ const bootGame = async (
     earlyQa = Reflect.get(globalThis, QA_GLOBAL_KEY) as QaDispatchTransport
   }
   const gameShellFocus = startHostSessionDisplay(gameShell, route, search, hostLoading)
-  const worldVisit = createHostWorldVisit({ window, sessionId, releaseWorld, retainPageLifecycle: startup.crashed })
+  const worldVisit = createHostWorldVisit({ window, sessionId, releaseWorld, retainPageLifecycle: () => !gameplayScopeOwner.owned.get() && retainFailedVisit(document.body, startup.crashed()) })
   releaseVisit = worldVisit.dispose
   const canvas = requireCanvas('game-canvas')
   const screenshots = installHostScreenshots(canvas)

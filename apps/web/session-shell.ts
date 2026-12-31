@@ -183,6 +183,7 @@ export const startHost = (
           if (active === undefined) {
             if (release === undefined) throw new Error('the visit did not release the world lock')
             await release
+            if (!isClosing()) clearDeadline()
           }
           if (!current.signal.aborted && !invalidated) {
             sessionUrl = `${window.location.pathname}${window.location.search}`
@@ -192,6 +193,7 @@ export const startHost = (
           try {
             if (release === undefined) throw new Error('the visit did not release the world lock', { cause: error })
             await release
+            if (!isClosing()) clearDeadline()
           } catch (releaseError: unknown) {
             if (current.signal.aborted) throw releaseError
             if (!invalidated) { invalidated = true; window.location.assign('./') }
@@ -223,7 +225,7 @@ export const startHost = (
     }
     loading.onCancel(() => { void returnToTitle(true) })
     window.addEventListener('pagehide', (event) => {
-      reloadTitle = event.persisted && (phase === 'title' || phase === 'title-loading' || (phase === 'failed' && !visitStarted) || ((phase === 'loading' || phase === 'closing') && !visitStarted))
+      reloadTitle = event.persisted && (phase === 'title' || phase === 'title-loading' || phase === 'failed' || ((phase === 'loading' || phase === 'closing') && !visitStarted))
       invalidated = true
       const interrupted = controller
       queueMicrotask(() => interrupted?.abort())
