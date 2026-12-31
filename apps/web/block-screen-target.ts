@@ -12,6 +12,7 @@ export const targetsInteractiveBlock = (
   targeting: Parameters<typeof resolveTargetedBlock>[1],
   pose: Parameters<typeof targetedRightClickRoute>[1],
   reach: BlockReach,
+  allowDoor = true,
 ): Effect.Effect<
   boolean,
   | Effect.Error<ReturnType<typeof targetedRightClickRoute>>
@@ -19,7 +20,7 @@ export const targetsInteractiveBlock = (
   | Effect.Error<ReturnType<ChunkStoreApi['getBlock']>>
 > => Effect.gen(function* () {
   const route = yield* targetedRightClickRoute(chunkStore, pose, reach)
-  if (route !== undefined && 'kind' in route) return true
+  if (route !== undefined && 'kind' in route) return allowDoor || route.kind !== 'door'
   // The brewing stand has no right-click route of its own.
   const target = yield* resolveTargetedBlock(chunkStore, targeting, reach)
   if (Option.isNone(target)) return false

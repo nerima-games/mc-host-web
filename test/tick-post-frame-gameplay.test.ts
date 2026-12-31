@@ -1205,6 +1205,83 @@ describe('tick post-frame gameplay processing', () => {
     })
   })
 
+  it.each(['water_bucket', 'ender_pearl'] as const)('opens a furnace without using a held %s', async (selectedItem) => {
+    const target = {
+      position: position(PositionAxis(0), PositionAxis(54), PositionAxis(-1)),
+      adjacentPosition: position(PositionAxis(0), PositionAxis(54), PositionAxis(0)),
+      block: Option.getOrThrow(blockIdOf('furnace')),
+    }
+    await withHarness({ useTriggered: true, selectedItem, targetedBlock: target }, (harness) => {
+      for (const cz of [-1, 0]) Effect.runSync(harness.world.chunkStore.load(chunkCoord(0, cz)))
+      Effect.runSync(harness.world.chunkStore.setBlock(blockPosition(0, 54, -1), target.block))
+      Effect.runSync(harness.syncPlayerOwner())
+      const before = Effect.runSync(harness.world.inventory.storageSnapshot)
+      const playerBefore = Effect.runSync(harness.world.player.pose)
+      const opened: Array<ReadonlyArray<unknown>> = []
+      const services = { ...harness.context.services, setInventoryOpen: (...args: ReadonlyArray<unknown>) => { opened.push(args) } }
+      const h5a = { ...harness.context.h5a, furnaceStates: new Map() }
+      runTickPostFrameGameplay({ ...harness.context, h5a, services }, {
+        frame: harness.frame,
+        movement: harness.movement,
+        postFrame: { ...harness.postFrame, postFramePose: playerBefore },
+        nowSecs: MonotonicTimeSecs(2),
+      })
+      Effect.runSync(harness.runInteractions())
+      expect(opened).toEqual([[true, 'furnace']])
+      expect(Effect.runSync(harness.world.inventory.storageSnapshot)).toEqual(before)
+      expect(Effect.runSync(harness.world.player.pose)).toEqual(playerBefore)
+      expect(Effect.runSync(harness.world.chunkStore.getBlock(blockPosition(0, 54, 0)))).toMatchObject({ _tag: 'Block', block: Option.getOrThrow(blockIdOf('air')) })
+      expect(harness.attributes.has('data-bucket-result')).toBe(false)
+    })
+  })
+
+  it.each((['water_bucket', 'ender_pearl'] as const).flatMap((selectedItem) =>
+    (['door', 'door_open'] as const).map((block) => ({ selectedItem, block })),
+  ))('sends $selectedItem use in multiplayer when targeting $block', async ({ selectedItem, block }) => {
+    const target = {
+      position: position(PositionAxis(0), PositionAxis(54), PositionAxis(-1)),
+      adjacentPosition: position(PositionAxis(0), PositionAxis(55), PositionAxis(-1)),
+      block: Option.getOrThrow(blockIdOf(block)),
+    }
+    await withHarness({ useTriggered: true, selectedItem, targetedBlock: target }, (harness) => {
+      for (const cz of [-1, 0]) Effect.runSync(harness.world.chunkStore.load(chunkCoord(0, cz)))
+      Effect.runSync(harness.world.chunkStore.setBlock(blockPosition(0, 54, -1), target.block))
+      harness.context.h5a.state.multiplayerHandshakeComplete.set(true)
+      const sendEntityCommand = vi.fn()
+      const h5a = { ...harness.context.h5a, multiplayer: { query: { player: 'alice' }, players: new Map() } as unknown as NonNullable<H5aTickContext['multiplayer']> }
+      const services = { ...harness.context.services, multiplayerClient: { ...harness.context.services.multiplayerClient, sendEntityCommand } }
+      runTickPostFrameGameplay({ ...harness.context, h5a, services }, {
+        frame: harness.frame, movement: harness.movement,
+        postFrame: { ...harness.postFrame, postFramePose: Effect.runSync(harness.world.player.pose) },
+        nowSecs: MonotonicTimeSecs(2),
+      })
+      expect(sendEntityCommand).toHaveBeenCalledWith({ _tag: selectedItem === 'water_bucket' ? 'BucketUseCommand' : 'EnderPearlCommand' })
+    })
+  })
+
+  it.each(['water_bucket', 'ender_pearl'] as const)('does not send %s use when multiplayer routes to a furnace', async (selectedItem) => {
+    const target = {
+      position: position(PositionAxis(0), PositionAxis(54), PositionAxis(-1)),
+      adjacentPosition: position(PositionAxis(0), PositionAxis(55), PositionAxis(-1)),
+      block: Option.getOrThrow(blockIdOf('furnace')),
+    }
+    await withHarness({ useTriggered: true, selectedItem, targetedBlock: target }, (harness) => {
+      for (const cz of [-1, 0]) Effect.runSync(harness.world.chunkStore.load(chunkCoord(0, cz)))
+      Effect.runSync(harness.world.chunkStore.setBlock(blockPosition(0, 54, -1), target.block))
+      harness.context.h5a.state.multiplayerHandshakeComplete.set(true)
+      const sendEntityCommand = vi.fn()
+      const h5a = { ...harness.context.h5a, furnaceStates: new Map(), multiplayer: { query: { player: 'alice' }, players: new Map() } as unknown as NonNullable<H5aTickContext['multiplayer']> }
+      const services = { ...harness.context.services, multiplayerClient: { ...harness.context.services.multiplayerClient, sendEntityCommand } }
+      runTickPostFrameGameplay({ ...harness.context, h5a, services }, {
+        frame: harness.frame, movement: harness.movement,
+        postFrame: { ...harness.postFrame, postFramePose: Effect.runSync(harness.world.player.pose) },
+        nowSecs: MonotonicTimeSecs(2),
+      })
+      expect(sendEntityCommand).not.toHaveBeenCalled()
+      expect(harness.context.state.multiplayerRejection.get()).toContain('Furnace is not present')
+    })
+  })
+
   it('opens a furnace when an empty bucket targets it', async () => {
     const target = {
       position: position(PositionAxis(0), PositionAxis(54), PositionAxis(-1)),
@@ -1228,9 +1305,35 @@ describe('tick post-frame gameplay processing', () => {
         postFrame: { ...harness.postFrame, postFramePose: Effect.runSync(harness.world.player.pose) },
         nowSecs: MonotonicTimeSecs(2),
       })
-      expect(harness.attributes.get('data-bucket-result')).toBe('WrongTarget')
+      expect(harness.attributes.has('data-bucket-result')).toBe(false)
       expect(opened).toEqual([[true, 'furnace']])
       expect(Effect.runSync(harness.world.inventory.snapshot).slots[0]?.item).toBe('bucket')
+    })
+  })
+
+  it.each(['water_bucket', 'ender_pearl'] as const)('uses a held %s on a furnace while sneaking', async (selectedItem) => {
+    const target = {
+      position: position(PositionAxis(0), PositionAxis(54), PositionAxis(-1)),
+      adjacentPosition: position(PositionAxis(0), PositionAxis(54), PositionAxis(0)),
+      block: Option.getOrThrow(blockIdOf('furnace')),
+    }
+    await withHarness({ useTriggered: true, selectedItem, targetedBlock: target }, (harness) => {
+      for (const cz of [-1, 0]) Effect.runSync(harness.world.chunkStore.load(chunkCoord(0, cz)))
+      Effect.runSync(harness.world.chunkStore.setBlock(blockPosition(0, 54, -1), target.block))
+      Effect.runSync(harness.syncPlayerOwner())
+      const opened: Array<ReadonlyArray<unknown>> = []
+      const services = { ...harness.context.services, setInventoryOpen: (...args: ReadonlyArray<unknown>) => { opened.push(args) } }
+      const h5a = { ...harness.context.h5a, furnaceStates: new Map() }
+      runTickPostFrameGameplay({ ...harness.context, h5a, services }, {
+        frame: { ...harness.frame, held: (action) => action === 'sneak' ? 1 : 0 },
+        movement: harness.movement,
+        postFrame: { ...harness.postFrame, postFramePose: Effect.runSync(harness.world.player.pose) },
+        nowSecs: MonotonicTimeSecs(2),
+      })
+      Effect.runSync(harness.runInteractions())
+      expect(opened).toEqual([])
+      if (selectedItem === 'water_bucket') expect(harness.attributes.get('data-bucket-result')).toBe('Placed')
+      else expect(Effect.runSync(harness.coordinator.snapshot(gameplay.GAMEPLAY_PLAYER_STORAGE_OWNER_ID, PlayerStorageSnapshotSchema)).state.inventory.slots[0]).toBeUndefined()
     })
   })
 
