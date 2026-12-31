@@ -3,7 +3,7 @@ import { EnchantmentLevel, type BlockType, type ItemType } from '@nerima-games/m
 import {
   EntityKind, INVENTORY_SLOT_COUNT, durabilityForItem, equip, equipmentItem, itemStack, storageFromInventory, type EquipmentSlot,
 } from '@nerima-games/mc-sim'
-import { encodeEnchantedItem, initialBehaviourOfKind, type EnchantmentId } from '@nerima-games/mx-gameplay'
+import { encodeEnchantedItem, initialBehaviourOfKind, SHIELD_BLOCKING_DELAY_TICKS, type EnchantmentId } from '@nerima-games/mx-gameplay'
 import { Result } from 'effect'
 
 import type { SessionState } from '../../../../apps/web/session-persistence'
@@ -25,7 +25,12 @@ const MIDNIGHT = 0
 type Vec = { readonly x: number; readonly y: number; readonly z: number }
 type Placed = readonly [x: number, y: number, z: number, block: BlockType]
 type Snapshot = {
-  readonly pose: { readonly feetPosition: Vec }
+  readonly pose: { readonly feetPosition: Vec; readonly yawRadians: number }
+  readonly shieldRaised: boolean
+  readonly shieldUseHeld: boolean
+  readonly shieldRaisedAtTick: number | null
+  readonly gameplayTick: number
+  readonly inventory: { readonly equipment: { readonly offhand: { readonly durability: { readonly current: number } | null } | null } }
   readonly environmentalContact: { readonly simulationElapsedSecs: number }
   readonly fall: { readonly grounded: boolean }
   readonly vitals: { readonly healthPoints: number }
@@ -36,6 +41,13 @@ type Sample = {
   readonly player: Vec
   readonly grounded: boolean
   readonly health: number
+  readonly yawRadians: number
+  readonly shieldRaised: boolean
+  readonly shieldUseHeld: boolean
+  readonly shieldRaisedAtTick: number | null
+  readonly tick: number
+  readonly afterArrival: boolean
+  readonly shieldDurability: number | null
   /** Absent once the mob has left the world. */
   readonly mob?: { readonly at: Vec; readonly health: number }
 }
@@ -169,27 +181,34 @@ const inTime = async (page: Page, secs: number, done: (value: Snapshot) => boole
 }
 
 /** The player and the target after every rendered frame for `secs` simulated seconds. Only reads the game. */
-const record = (page: Page, secs: number): Promise<ReadonlyArray<Sample>> =>
-  page.evaluate(async (span) => {
+const record = (page: Page, secs: number, waitForArrival = false): Promise<ReadonlyArray<Sample>> =>
+  page.evaluate(async ({ span, waitForArrival: wait }) => {
     const transport = window.__NERIMA_GAMES_QA__
     if (transport === undefined) throw new Error('missing QA transport')
     const samples: Sample[] = []
+    let started: number | undefined
     for (;;) {
       const result = await transport.dispatch('gameplay', 'snapshot', null)
       if (result._tag === 'Failure') throw new Error(JSON.stringify(result.error))
-      const { pose, environmentalContact, fall, vitals, entities } = result.value as Snapshot
+      const { pose, environmentalContact, fall, vitals, entities, shieldRaised, shieldUseHeld, shieldRaisedAtTick, gameplayTick, inventory } = result.value as Snapshot
       const secsNow = environmentalContact.simulationElapsedSecs
+      const target = entities.find(({ id }) => id === 'target')
+      if (started === undefined && (!wait || (target !== undefined && Math.abs(target.feetPosition.z - pose.feetPosition.z) < 2))) {
+        started = secsNow
+      }
       if (samples.at(-1)?.secs !== secsNow) {
-        const mob = entities.find(({ id }) => id === 'target')
         samples.push({
           secs: secsNow, player: pose.feetPosition, grounded: fall.grounded, health: vitals.healthPoints,
-          ...(mob === undefined ? {} : { mob: { at: mob.feetPosition, health: mob.healthPoints } }),
+          yawRadians: pose.yawRadians, shieldRaised, shieldUseHeld, shieldRaisedAtTick, tick: gameplayTick, afterArrival: started !== undefined,
+          shieldDurability: inventory.equipment.offhand?.durability?.current ?? null,
+          ...(target === undefined ? {} : { mob: { at: target.feetPosition, health: target.healthPoints } }),
         })
       }
-      if (secsNow >= samples[0]!.secs + span) return samples
+      if (started === undefined && secsNow >= samples[0]!.secs + 30) throw new Error('the zombie did not arrive within 30 simulated seconds')
+      if (started !== undefined && secsNow >= started + span) return samples
       await new Promise<void>((resolve) => { requestAnimationFrame(() => { resolve() }) })
     }
-  }, secs)
+  }, { span: secs, waitForArrival })
 
 const press = async (page: Page): Promise<void> => {
   await page.mouse.down()
@@ -373,18 +392,39 @@ const lossesIn = (samples: ReadonlyArray<Sample>): ReadonlyArray<number> =>
 
 test('I-06 a raised shield stops hits from the front and not from behind', { tag: ['@catalog:t1/I-06'] }, async ({ page }) => {
   const losses = async (raised: boolean, facing: boolean): Promise<ReadonlyArray<number>> => {
-    await show(page, { blocks: LANE, from: LANE_END, yaw: facing ? 0 : Math.PI, slots: [{ item: 'shield' }], mob: ZOMBIE })
+    await show(page, { blocks: LANE, from: LANE_END, yaw: facing ? 0 : Math.PI, worn: { offhand: { item: 'shield' } }, mob: ZOMBIE })
     await ensurePointerLock(page)
     // A button pressed before the page hears that the pointer is locked is never counted as held.
     await advance(page, 0.5)
     if (raised) await page.mouse.down({ button: 'right' })
-    await inTime(page, 30, ({ pose, entities }) => {
-      const zombie = entities.find(({ id }) => id === 'target')
-      return zombie !== undefined && Math.abs(zombie.feetPosition.z - pose.feetPosition.z) < 2
-    }, 'the zombie arrives')
-    const samples = await record(page, 5)
+    const samples = await record(page, 5, true)
     if (raised) await page.mouse.up({ button: 'right' })
-    return lossesIn(samples)
+    if (raised && facing) {
+      for (let index = 1; index < samples.length; index += 1) {
+        const before = samples[index - 1]!
+        const after = samples[index]!
+        if (after.health >= before.health) continue
+        const diagnostic = JSON.stringify({ before, after })
+        expect(after.tick - before.tick, `adjacent damage tick: ${diagnostic}`).toBe(1)
+        expect(after.shieldUseHeld, `use held at damage: ${diagnostic}`).toBe(true)
+        expect(after.shieldRaised, `shield raised at damage: ${diagnostic}`).toBe(true)
+        expect(after.shieldRaisedAtTick, `raise tick at damage: ${diagnostic}`).not.toBeNull()
+        if (after.shieldRaisedAtTick !== null) {
+          expect(before.tick - after.shieldRaisedAtTick, `shield activation at damage: ${diagnostic}`).toBeGreaterThanOrEqual(SHIELD_BLOCKING_DELAY_TICKS)
+        }
+        expect(after.mob, `attacker at damage: ${diagnostic}`).toBeDefined()
+        if (after.mob !== undefined) {
+          const dx = after.mob.at.x - after.player.x
+          const dz = after.mob.at.z - after.player.z
+          expect(-Math.sin(after.yawRadians) * dx - Math.cos(after.yawRadians) * dz, `attacker in front: ${diagnostic}`).toBeGreaterThan(0)
+        }
+      }
+      expect(samples.some((sample) => sample.shieldUseHeld && sample.shieldRaised && sample.shieldRaisedAtTick !== null
+        && sample.tick - 1 - sample.shieldRaisedAtTick >= SHIELD_BLOCKING_DELAY_TICKS), 'shield becomes active').toBe(true)
+      expect(samples[0]!.shieldDurability, 'initial shield durability').not.toBeNull()
+      expect(samples.at(-1)!.shieldDurability!, 'a frontal hit wears the shield').toBeLessThan(samples[0]!.shieldDurability!)
+    }
+    return lossesIn(raised && facing ? samples : samples.filter((sample) => sample.afterArrival))
   }
   expect((await losses(false, true)).length, 'the zombie hits a player whose shield is down').toBeGreaterThan(0)
   expect((await losses(true, false)).length, 'the zombie hits the back').toBeGreaterThan(0)
