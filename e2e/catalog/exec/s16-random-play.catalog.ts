@@ -306,6 +306,7 @@ test('R-02 random play keeps the per-frame and item invariants', { tag: '@catalo
   let totalPending = 0
   let totalFailed = 0
   const totalMissed = { booting: 0, reading: 0, repeated: 0 }
+  let currentDocumentIncluded = false
   let heldReloads = 0
   let emptyReloads = 0
   let uneditedReloads = 0
@@ -344,7 +345,9 @@ test('R-02 random play keeps the per-frame and item invariants', { tag: '@catalo
     totalMissed.booting += missed.booting
     totalMissed.reading += missed.reading
     totalMissed.repeated += missed.repeated
+    currentDocumentIncluded = true
     await page.reload()
+    currentDocumentIncluded = false
     await waitForWorld(page)
     const first = await page.evaluate(() => (window as MonitorWindow).__s16?.first)
     if (first === undefined) throw new Error('the frame monitor took no sample of the loaded game')
@@ -423,9 +426,17 @@ test('R-02 random play keeps the per-frame and item invariants', { tag: '@catalo
   await play().catch((cause: unknown) => {
     throw new Error(`${doing} stopped the run after these violations:\n${violations.join('\n')}`, { cause })
   }).finally(async () => {
+    const currentDocument = await page.evaluate(() => {
+      const monitor = (window as MonitorWindow).__s16
+      return monitor === undefined ? null : {
+        frames: monitor.frames, samples: monitor.samples, drawnFrames: monitor.drawnFrames,
+        skippedFrames: monitor.skippedFrames, pausedFrames: monitor.pausedFrames, pending: monitor.pending,
+        failed: monitor.failed, missed: monitor.missed, violations: monitor.violations,
+      }
+    }).catch((error: unknown) => ({ unavailable: String(error) }))
     await testInfo.attach('s16-run', {
       contentType: 'application/json',
-      body: JSON.stringify({ seed: SEED, durationMs: DURATION_MS, steps: step, operationsRun, frames: totalFrames, samples: totalSamples, drawnFrames: totalDrawnFrames, skippedFrames: totalSkippedFrames, pausedFrames: totalPausedFrames, pending: totalPending, failed: totalFailed, missed: totalMissed, initialInventories, violations }),
+      body: JSON.stringify({ seed: SEED, durationMs: DURATION_MS, steps: step, operationsRun, frames: totalFrames, samples: totalSamples, drawnFrames: totalDrawnFrames, skippedFrames: totalSkippedFrames, pausedFrames: totalPausedFrames, pending: totalPending, failed: totalFailed, missed: totalMissed, currentDocument, currentDocumentIncluded, initialInventories, violations }),
     })
   })
   expect(totalSamples, 'the frame monitor took no sample').toBeGreaterThan(0)
