@@ -34,6 +34,7 @@ export type H5bPostFrameResult = Readonly<{
 }>
 
 export type H5bPostFrameContext = {
+  readonly pendingFurnaceExperience: Array<NonNullable<import('@nerima-games/mc-sim').FurnaceState['output']>>
   readonly h5a: Omit<Pick<
     H5aTickContext,
     | 'world'
@@ -150,6 +151,7 @@ export type H5bPostFrameContext = {
     | import('@nerima-games/mc-worldgen').ChunkStoreError
     | import('@nerima-games/mc-kernel').WorldWriteInvalidBatch
     | import('../structure-markers').StructureChunkLoadFailure
+    | Result.Result.Failure<ReturnType<typeof import('@nerima-games/mc-physics').blockShapesAt>>
   >
   readonly applyEndPortalTravels: () => Effect.Effect<void, import('../player-ui-runtime').EndArrivalFailure>
   readonly applyPlayerDamage: (
@@ -184,6 +186,7 @@ export type H5bPostFrameContext = {
     radius: number,
     seed: number,
     destroysResistantBlocks: boolean,
+    blockCenter?: Readonly<{ readonly x: number; readonly y: number; readonly z: number }>,
   ) => Result.Result<void, WorldExplosionFailure>
   readonly resetBowUse: () => void
   readonly projectileHud: Pick<HTMLElement, 'textContent' | 'hidden'>

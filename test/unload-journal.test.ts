@@ -1,8 +1,10 @@
 import { describe, expect, it, vi } from 'vitest'
-import { Context, Effect, Option } from 'effect'
-import { makeInMemoryStorage, SaveFormatVersion, SaveKey, StorageError, StoragePort } from '@nerima-games/mc-save'
+import { Context, Effect, Option, Result } from 'effect'
+import { loadWorldIndexEntry, makeInMemoryStorage, SaveFormatVersion, SaveKey, StorageError, StoragePort, worldIndexKey } from '@nerima-games/mc-save'
+import { EnchantmentLevel, itemStack, StackCount, WorldId } from '@nerima-games/mc-kernel'
 
 import { createHostSavedWorlds } from '../apps/web/entrypoints/host-saved-worlds'
+import { withEnchantments } from '../apps/web/enchanted-item-state'
 import { loadSessionChunks, openSession, saveSession, sealSessionJournal, sessionHeadKey } from '../apps/web/session-persistence'
 import { adoptUnloadJournal, removeUnloadJournal, unloadJournalSessions, writeUnloadJournal } from '../apps/web/unload-journal'
 import { dimensionChunk, sessionState } from './fixtures/session-state'
@@ -33,6 +35,19 @@ const journal = (revision: string, marker: number, follows: ReadonlyArray<string
 })
 
 describe('unload journal', () => {
+  it('preserves workstation items through journal adoption and reload', async () => {
+    const local = localStorage()
+    const storage = await Effect.runPromise(makeInMemoryStorage)
+    const tool = withEnchantments(Result.getOrThrow(itemStack('iron_pickaxe', StackCount(1))), [{ id: 'efficiency', level: EnchantmentLevel(1) }])
+    const stack = { ...tool, durability: { current: 3, max: 250 } }
+    const state = { ...sessionState(2), workstationItems: [{ stack, name: 'Tool' }] }
+    const sealed = Effect.runSync(sealSessionJournal({ ...snapshot('journal-1', 2), state }))
+    expect(writeUnloadJournal(() => local, 'world', { version: 1, revision: 'journal-1', follows: [null], ...sealed })).toBe(true)
+    await Effect.runPromise(adoptUnloadJournal(() => local, 'world', () => true).pipe(Effect.provideService(StoragePort, storage)))
+    const opened = Option.getOrThrow(await Effect.runPromise(openSession('world').pipe(Effect.provideService(StoragePort, storage))))
+    expect(opened.head.state.workstationItems).toEqual(state.workstationItems)
+    expect(local.length).toBe(0)
+  })
   it('retains malformed journals without a world lock', async () => {
     const local = localStorage()
     const storage = await Effect.runPromise(makeInMemoryStorage)
@@ -46,7 +61,7 @@ describe('unload journal', () => {
     }
   })
 
-  it('retains a replacement written while an unlocked adoption is in progress', async () => {
+  it.each([false, true])('retains a replacement written during adoption (lock held: %s)', async (held) => {
     const local = localStorage()
     const storage = await Effect.runPromise(makeInMemoryStorage)
     const replacement = journal('journal-2', 3, ['journal-1'])
@@ -59,8 +74,27 @@ describe('unload journal', () => {
       }),
     }
     writeUnloadJournal(() => local, 'world', journal('journal-1', 2, [null]))
-    await Effect.runPromise(adoptUnloadJournal(() => local, 'world', () => false).pipe(Effect.provideService(StoragePort, concurrent)))
+    await Effect.runPromise(adoptUnloadJournal(() => local, 'world', () => held).pipe(Effect.provideService(StoragePort, concurrent)))
     expect(local.getItem('tsumiki-lands:unload-journal:world')).toBe(JSON.stringify(replacement))
+  })
+
+  it('retains the journal when the index write fails and repairs it on the next adoption', async () => {
+    const local = localStorage()
+    const storage = await Effect.runPromise(makeInMemoryStorage)
+    const indexKey = Result.getOrThrow(worldIndexKey(WorldId('world')))
+    const failed = { ...storage, commitBatch: (mutations: Parameters<typeof storage.commitBatch>[0]) =>
+      mutations.some(({ key }) => key === indexKey)
+        ? Effect.fail(new StorageError({ operation: 'commitBatch', cause: 'index failed' }))
+        : storage.commitBatch(mutations),
+    }
+    writeUnloadJournal(() => local, 'world', journal('journal-1', 2, [null]))
+    const result = await Effect.runPromise(adoptUnloadJournal(() => local, 'world', () => true)
+      .pipe(Effect.provideService(StoragePort, failed), Effect.result))
+    expect(Result.isFailure(result)).toBe(true)
+    expect(local.length).toBe(1)
+    await Effect.runPromise(adoptUnloadJournal(() => local, 'world', () => true).pipe(Effect.provideService(StoragePort, storage)))
+    expect(local.length).toBe(0)
+    expect(Option.isSome(await Effect.runPromise(loadWorldIndexEntry(WorldId('world')).pipe(Effect.provideService(StoragePort, storage))))).toBe(true)
   })
 
   it('does not apply a retained new-world journal a second time without a lock', async () => {

@@ -7,7 +7,7 @@ import { tsImport } from 'tsx/esm/api'
 
 import { test } from '../cases/measured'
 import { SERVER_STATES } from './s12-server-states'
-import { Client, join_, onStage, positionOf, resume, stable, WORLD, wire, type Message, type Point, type ServerState, type Stage } from './s12-wire'
+import { Client, join_, onStage, positionOf, resume, stable, WORLD, wire, type Message, type Point, type ServerState, type Stage, type World } from './s12-wire'
 
 const shared = await tsImport('@nerima-games/mc-server/shared', import.meta.url) as typeof import('@nerima-games/mc-server/shared')
 
@@ -15,11 +15,11 @@ const VARIANTS = ['normal', 'invalid', 'duplicate', 'reordered', 'delayed', 'spo
 type Variant = (typeof VARIANTS)[number]
 type Scenarios = Record<Variant, (stage: Stage) => Promise<void>>
 
-const declare = (tag: string, scenarios: Scenarios, unverified?: string, state?: ServerState): void => {
+const declare = (tag: string, scenarios: Scenarios, unverified?: string, state?: ServerState, world: World = WORLD): void => {
   test(`X-10 ${tag}`, { tag: '@catalog:t3/X-10' }, async () => {
     test.info().annotations.push({ type: 'qa-state-changes', description: '0' })
     for (const variant of VARIANTS) {
-      await test.step(variant, () => onStage(scenarios[variant], state))
+      await test.step(variant, () => onStage(scenarios[variant], state, undefined, world))
     }
     test.skip(unverified !== undefined && test.info().errors.length === 0, unverified ?? '')
   })
@@ -279,14 +279,72 @@ declareCommand({
   silentOnSpoof: true,
   frame: damageWither,
 })
-declareCommand({
-  tag: 'DamageEnderDragon',
-  unverified: 'the server ignores dragon commands from the overworld without a reply, and in the End its revision moves every tick',
-  frame: ({ id, revision, player }) => JSON.stringify({
-    _tag: 'EnderDragonCommand',
-    command: { _tag: 'DamageEnderDragon', actor: player, requestId: id, expectedRevision: revision },
-  }),
+const damageDragon = ({ id, revision, player }: Pick<Header, 'id' | 'revision' | 'player'>): string => JSON.stringify({
+  _tag: 'EnderDragonCommand',
+  command: { _tag: 'DamageEnderDragon', actor: player, requestId: id, expectedRevision: revision },
 })
+const dragonState: ServerState = {
+  playerPositions: ['alice', 'bob'].map((player) => ({ player, at: { x: 0, y: 72, z: 0 }, facing: { yawRadians: 0, pitchRadians: 0 } })),
+  enderDragon: { phase: 'perching', phaseTimerSecs: 0, health: 200, rewardEmitted: false },
+}
+const dragonReading = async (client: Client): Promise<{ revision: number; health: number }> => {
+  const message = await client.dragon()
+  const revision = message['revision']
+  const snapshot = message['snapshot'] as { health?: unknown } | undefined
+  if (typeof revision !== 'number' || typeof snapshot?.health !== 'number') throw new Error('invalid dragon snapshot')
+  return { revision, health: snapshot.health }
+}
+let dragonDamage: number | undefined
+declare('DamageEnderDragon', {
+  normal: async ({ alice }) => {
+    const before = await dragonReading(alice)
+    alice.send(damageDragon({ id: 'c1', revision: before.revision, player: 'alice' }))
+    expect(reasonsOf(repliesTo(await alice.barrier(), 'c1'))).toEqual(['accepted'])
+    const after = await dragonReading(alice)
+    dragonDamage = before.health - after.health
+    expect(dragonDamage).toBeGreaterThan(0)
+  },
+  invalid: async ({ alice, bob }) => {
+    const before = await dragonReading(bob)
+    alice.send(corrupt(damageDragon({ id: 'c1', revision: before.revision, player: 'alice' })))
+    await alice.until(() => false)
+    expect(alice.closeCode).toBe(1008)
+    expect((await dragonReading(bob)).health).toBe(before.health)
+  },
+  duplicate: async ({ alice }) => {
+    const before = await dragonReading(alice)
+    const frame = damageDragon({ id: 'c1', revision: before.revision, player: 'alice' })
+    alice.send(frame)
+    alice.send(frame)
+    const replies = repliesTo(await alice.barrier(), 'c1')
+    expect(reasonsOf(replies)).toEqual(['accepted', 'accepted'])
+    expect(new Set(replies.map((reply) => JSON.stringify(reply))).size).toBe(1)
+    expect(before.health - (await dragonReading(alice)).health).toBe(dragonDamage)
+  },
+  reordered: async ({ alice }) => {
+    const before = await dragonReading(alice)
+    alice.send(damageDragon({ id: 'later', revision: Number.MAX_SAFE_INTEGER, player: 'alice' }))
+    alice.send(damageDragon({ id: 'earlier', revision: before.revision, player: 'alice' }))
+    const replies = await alice.barrier()
+    expect(reasonsOf(repliesTo(replies, 'later'))).toEqual(['stale-revision'])
+    expect(reasonsOf(repliesTo(replies, 'earlier'))).toEqual(['accepted'])
+  },
+  delayed: async ({ alice, bob }) => {
+    const before = await dragonReading(alice)
+    bob.send(damageDragon({ id: 'advance', revision: before.revision, player: 'bob' }))
+    expect(reasonsOf(repliesTo(await bob.barrier(), 'advance'))).toEqual(['accepted'])
+    const advanced = await dragonReading(bob)
+    alice.send(damageDragon({ id: 'c1', revision: before.revision, player: 'alice' }))
+    expect(reasonsOf(repliesTo(await alice.barrier(), 'c1'))).toEqual(['stale-revision'])
+    expect((await dragonReading(bob)).health).toBe(advanced.health)
+  },
+  spoofed: async ({ alice, bob }) => {
+    const before = await dragonReading(alice)
+    bob.send(damageDragon({ id: 'c1', revision: before.revision, player: 'alice' }))
+    expect(repliesTo(await bob.barrier(), 'c1')).toEqual([])
+    expect((await dragonReading(alice)).health).toBe(before.health)
+  },
+}, undefined, dragonState, 'end')
 
 // Sleep has its own revision, sent to a player on join and moved by a player leaving.
 const sleepRevisions = new WeakMap<Client, number>()

@@ -1,6 +1,6 @@
 import { StoragePort, makeInMemoryStorage } from '@nerima-games/mc-save'
 import { ChunkAxis, CHUNK_SIZE_XZ, chunkCoord } from '@nerima-games/mc-kernel'
-import { emptyBrewingState, itemStack, storageFromInventory, validateCropSnapshot, INVENTORY_SLOT_COUNT } from '@nerima-games/mc-sim'
+import { itemStack, storageFromInventory, validateCropSnapshot, INVENTORY_SLOT_COUNT } from '@nerima-games/mc-sim'
 import { CHUNK_VOLUME } from '@nerima-games/mc-worldgen'
 import { SPAWN_PLAYER_VITALS, emptyStatusEffectState } from '@nerima-games/mx-gameplay'
 import { Effect, Option, Result } from 'effect'
@@ -36,7 +36,7 @@ const state: SessionState = {
   crops: crops.snapshot,
   entities: EMPTY_ENTITY_ROSTERS,
   villagers: EMPTY_VILLAGER_STATE,
-  brewing: Result.getOrThrow(emptyBrewingState()),
+  brewing: { stands: [] },
   statusEffects: emptyStatusEffectState(),
   end: EMPTY_END_STATE,
 }

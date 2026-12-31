@@ -61,6 +61,7 @@ export type H5cPostFrameInput = Readonly<{
   movement: H5aMovementResult
   postFrame: H5bPostFrameResult
   nowSecs: MonotonicTimeSecs
+  simulationTick?: SimulationTick
 }>
 
 export type H5cTickContext = {
@@ -125,6 +126,7 @@ export type H5cTickContext = {
     readonly useEndFeature: () => Effect.Effect<boolean, EndFeatureFailure>
     readonly renderBrewingUi: () => void
     readonly brewingService: import('@nerima-games/mc-sim').BrewingServiceApi
+    readonly brewingStands: ReturnType<typeof import('../brewing-stands').makeBrewingStands>
     readonly time: EffectValue<ReturnType<typeof import('@nerima-games/mc-sim').makeTimeService>>
     readonly weather: EffectValue<ReturnType<typeof import('@nerima-games/mc-sim').makeWeatherService>>
     readonly redstoneContainerRuntime: Omit<RedstoneContainerRuntime, 'savedRedstoneOutputs'>
@@ -172,8 +174,9 @@ export type H5cTickContext = {
     readonly leverStates: Map<string, PersistedLeverState>
     readonly poweredRails: Set<string>
     readonly redstoneLampTransitionLog: Map<string, Array<import('../entrypoints/host-redstone').RedstoneTransitionRecord>>
+    readonly recordT1Redstone?: (event: import('../qa-t1-history').RedstoneEvent) => void
     readonly pressurePlateObservation: PressurePlateObservation
-    readonly setInventoryOpen: (open: boolean, mode?: H5cInventoryMode) => void
+    readonly setInventoryOpen: (open: boolean, mode?: H5cInventoryMode, at?: SessionPosition) => void
     readonly isGameplayUseItemType: (item: ItemStack['item']) => item is GameplayUseItemType
     readonly isGameplayHoeItem: (item: ItemStack['item']) => item is GameplayHoeItemType
     readonly isGameplayIgnitionItem: (item: ItemStack['item']) => item is GameplayIgnitionItemType

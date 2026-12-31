@@ -42,10 +42,11 @@ export type HostStartup = {
   readonly crash: (cause: 'unexpected' | 'context-lost') => void
   readonly crashed: () => boolean
   readonly attachSession: (hooks: HostSessionHooks) => void
+  readonly detachSession: () => void
   /** True when quitting would discard the world; the failed save with its export is then shown. */
   readonly refuseUnsavedQuit: () => boolean
   readonly watchUncaughtErrors: () => void
-  readonly watchContextLoss: (canvas: HTMLCanvasElement) => void
+  readonly watchContextLoss: (canvas: HTMLCanvasElement) => () => void
   readonly watchVersion: () => void
 }
 
@@ -337,18 +338,27 @@ export const createHostStartup = (context: HostStartupContext): HostStartup => {
     void otherVersionPublished().then((replaced) => { if (replaced) show({ kind: 'updated' }) })
   })
 
-  const watchContextLoss = (canvas: HTMLCanvasElement): void => {
+  const watchContextLoss = (canvas: HTMLCanvasElement): (() => void) => {
     let deadline: number | undefined
     let release: (() => void) | undefined
-    canvas.addEventListener('webglcontextlost', () => {
+    const lost = (): void => {
       release = session?.hold('restoring-display')
       deadline = window.setTimeout(() => crash('context-lost'), CONTEXT_RESTORE_DEADLINE_MS)
-    })
-    canvas.addEventListener('webglcontextrestored', () => {
+    }
+    const restored = (): void => {
       window.clearTimeout(deadline)
       release?.()
       release = undefined
-    })
+    }
+    canvas.addEventListener('webglcontextlost', lost)
+    canvas.addEventListener('webglcontextrestored', restored)
+    return () => {
+      canvas.removeEventListener('webglcontextlost', lost)
+      canvas.removeEventListener('webglcontextrestored', restored)
+      window.clearTimeout(deadline)
+      release?.()
+      release = undefined
+    }
   }
 
   const watchVersion = (): void => {
@@ -369,5 +379,5 @@ export const createHostStartup = (context: HostStartupContext): HostStartup => {
     if (crashed) hooks.stop()
   }
 
-  return { check, crash, crashed: () => crashed, attachSession, refuseUnsavedQuit, watchUncaughtErrors, watchContextLoss, watchVersion }
+  return { check, crash, crashed: () => crashed, attachSession, detachSession: () => { session = undefined }, refuseUnsavedQuit, watchUncaughtErrors, watchContextLoss, watchVersion }
 }

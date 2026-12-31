@@ -78,6 +78,8 @@ class FakeElement {
     this.children.push(child)
   }
 
+  replaceChildren(): void { this.children.splice(0) }
+
   findAction(action: string): FakeElement {
     if (this.attributes.get('data-pause-action') === action) return this
     for (const child of this.children) {
@@ -230,6 +232,18 @@ const makePauseMenu = (
 }
 
 describe('pointer lock pause menu', () => {
+  it('removes the old pause view when the session ends', () => {
+    const state = makePauseMenu()
+    expect(state.parent.children).toHaveLength(1)
+    state.parent.inert = true
+    state.menu.destroy()
+    expect(state.parent.children).toHaveLength(0)
+    expect(state.parent.hidden).toBe(true)
+    expect(state.parent.inert).toBe(false)
+    state.parent.appendChild(new FakeElement())
+    state.menu.destroy()
+    expect(state.parent.children).toHaveLength(1)
+  })
   it('keeps a desktop session paused on Escape without requesting pointer lock or reporting failure', () => {
     const state = makePauseMenu()
     state.menu.handleEscape()

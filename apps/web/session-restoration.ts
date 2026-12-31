@@ -72,7 +72,6 @@ export const gameplayOwnerInitialState = (
       vitals: loaded.vitals,
       ...ownersOfRoster(entities),
       villagerTrades: loaded.villagers.trades,
-      brewing: loaded.brewing,
       statusEffects: loaded.statusEffects,
       crops: loaded.crops,
       maps: loaded.maps,
@@ -176,9 +175,8 @@ export const protectedTerrainChunks = (
     keys.add(positionKey(dimension, at))
   }
   const { brewing } = state
-  let unlocated = brewing.bottles.some((bottle) => bottle !== undefined)
-    || brewing.ingredient !== undefined || brewing.fuel !== undefined
-    || brewing.fuelCharges !== 0 || brewing.brewProgressSecs !== 0
+  let unlocated = brewing.unplaced !== undefined
+  for (const stand of brewing.stands) protect(stand.dimension, stand.position)
   for (const dimension of ['overworld', 'nether', 'end'] satisfies ReadonlyArray<Dimension>) {
     for (const entity of state.entities[dimension].entities) {
       if (entity.kind === 'dropped_item' || entity.kind === 'experience_orb') protect(dimension, entity.feetPosition)

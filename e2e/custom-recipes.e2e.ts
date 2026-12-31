@@ -54,10 +54,8 @@ test('a recipe pack chosen on this device can be crafted and is in the recipe bo
   const cells = inventory.locator('[data-region="crafting-grid"] [data-mx-ui="slot"]')
   const output = inventory.locator('[data-mx-ui="crafting-output"]')
   await expect(stones).toHaveAttribute('aria-label', /: 石、2 個$/)
-  for (const cellIndex of [0, 1]) {
-    await stones.click()
-    await cells.nth(cellIndex).click()
-  }
+  await stones.click()
+  for (const cellIndex of [0, 1]) await cells.nth(cellIndex).click({ button: 'right' })
   await expect(output).toHaveAttribute('aria-label', /: ダイヤモンド、1 個$/)
   await output.click()
   await expect(stones).toHaveAttribute('aria-label', /: ダイヤモンド、1 個$/)

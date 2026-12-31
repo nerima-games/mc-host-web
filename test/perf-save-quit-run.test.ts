@@ -35,7 +35,10 @@ describe('Save and Quit measurement run', () => {
 
   it('has the aggregator fail the case for a run that broke before it had conditions', () => {
     const commit = 'a'.repeat(40)
-    const run = { scenario: 'save-quit', runId: 'broke', commit, failure: '保存が時間内に終わらない', metrics: {} }
+    const start = Date.parse('2026-12-22T23:59:58Z')
+    const load = { start, end: start + 1_000, samples: [{ at: start, one: 2, five: 2 }, { at: start + 1_000, one: 2, five: 2 }] }
+    const power = { source: 'pmset -g log', first: start - 1, start: load.start, end: load.end, coverage: 'verified', overlap: false, valid: true, error: null }
+    const run = { scenario: 'save-quit', runId: 'broke', commit, load, load1: { before: 2, peak: 2, after: 2 }, power, failure: '保存が時間内に終わらない', metrics: {} }
     const results = judgeT0({ commit, now: '2026-12-23T00:00:00Z', records: { schema: 't0/v1', runs: [run] } })
     expect(results.get('t1/R-08')?.verdict).toBe('fail')
   })

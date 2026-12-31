@@ -832,6 +832,17 @@ describe('tick player movement branches', () => {
     expect(harness.deferredFurnaceAdvanceSecs.has(key)).toBe(false)
   })
 
+  it.each(['open', 'closed'] as const)('does not queue furnace advances in multiplayer while the transport is %s', async (transportState) => {
+    const multiplayer = makeMultiplayer(transportState)
+    const harness = await makeHarness(multiplayer.runtime)
+    const key = 'overworld:0,64,0'
+    harness.furnaceStates.set(key, { dimension: 'overworld', position: { x: 0, y: 64, z: 0 }, state: Result.getOrThrow(emptyFurnaceState()) })
+    runTickPlayerMovement(harness.context, makeFrame(0.375))
+    expect(harness.furnaceRequests).toEqual([])
+    expect(harness.pendingFurnaceAdvances.size).toBe(0)
+    expect(harness.deferredFurnaceAdvanceSecs.size).toBe(0)
+  })
+
   it('reports a frame defect and stops before returning a movement result', async () => {
     const harness = await makeHarness()
     harness.setFrameRunner(() => Effect.die(new Error('fixture frame defect')))

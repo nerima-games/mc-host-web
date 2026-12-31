@@ -264,10 +264,23 @@ describe('loading screen', () => {
     expect(focus).toHaveBeenCalledTimes(1)
   })
 
+  it('does not start a ready session after closing begins', () => {
+    const loading = createHostLoading()
+    const start = vi.fn()
+    loading.onStart(start)
+    loading.startLoading({ metadata: undefined, multiplayer: false })
+    loading.renderLoading(() => 1)
+    loading.renderLoading(() => 1)
+    loading.suspend()
+    shown.start()
+    expect(start).not.toHaveBeenCalled()
+    loading.dispose()
+  })
+
   it('keeps focus out of the game behind it until the player starts, even after a pause', () => {
     const loading = createHostLoading()
     const gameShell = { hidden: true, inert: false }
-    const focusable = startHostSessionDisplay(gameShell, { kind: 'load', sessionId: 'world' }, loading)
+    const focusable = startHostSessionDisplay(gameShell, { kind: 'load', sessionId: 'world' }, '', loading)
     loading.onStart(() => { focusable.sync() })
     expect(gameShell).toEqual({ hidden: false, inert: true })
 

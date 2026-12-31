@@ -11,6 +11,11 @@ const commit = 'a'.repeat(40)
 const teleport = { ringMs: 4000, nearMs: 500, falls: 0 }
 const measuredAt = '2026-12-15T00:00:00.000Z'
 const now = '2026-12-15T01:00:00.000Z'
+const loadStart = Date.parse('2026-12-14T23:59:59.000Z')
+const load = { start: loadStart, end: loadStart + 1_000, samples: [
+  { at: loadStart, one: 3, five: 3 }, { at: loadStart + 1_000, one: 3, five: 3 },
+] }
+const power = { source: 'pmset -g log', start: load.start, end: load.end, first: loadStart - 1, coverage: 'verified', overlap: false, valid: true, error: null }
 const conditions = { fixedPose: 'set', freezeAdaptive: 'set', teleport: 'set', realInput: 'set' }
 const good: Readonly<Record<string, Record<string, unknown>>> = {
   P01: { p99Ms: 30, longTasks: 0, renderedColumns: 121 },
@@ -35,7 +40,8 @@ const run = (scenario: string, index: number, renderDistance = scenario === 'P02
   chromeArguments: ['--disable-frame-rate-limit', '--disable-gpu-vsync', '--use-angle=metal'],
   viewport: { width: 1280, height: 720 },
   load1: { before: 3, peak: 30, after: 30 },
-  power: { overlap: false },
+  load,
+  power,
   metrics: good[scenario]!,
 })
 /** Five conforming runs, at both render distances for the teleport scenario. */
@@ -121,7 +127,7 @@ describe('T0 records', () => {
     expect(verdictOf([...five(scenario), { ...run(scenario, 99), failure: 'did not finish', metrics }], id)).toBe('fail')
   })
 
-  it('replaces a run that slept, but not one whose sleep cannot be ruled out', () => {
+  it('replaces a run that slept but not one whose sleep cannot be ruled out', () => {
     const sixth = run('P10', 9)
     expect(verdictOf([...five('P10'), { ...sixth, power: { overlap: true } }], 't1/W-04')).toBe('pass')
     expect(verdictOf([...five('P10'), { ...sixth, power: { overlap: null } }], 't1/W-04')).toBe('unmeasurable')
@@ -130,7 +136,7 @@ describe('T0 records', () => {
   it.each([
     ['crashed', { failure: 'crash at 95 min' }, 'fail'],
     ['ended at ten times the heap', { metrics: { ...good['P10'], endHeapBytes: Array(60).fill(1000) } }, 'unmeasurable'],
-  ])('never passes a sixth run that %s with the sleep unchecked', (_, change, verdict) => {
+  ])('does not ignore a sixth run that %s with the sleep unchecked', (_, change, verdict) => {
     for (const power of [{ overlap: null }, {}, undefined]) {
       expect(verdictOf([...five('P10'), { ...run('P10', 9), ...change, power }], 't1/W-04')).toBe(verdict)
     }

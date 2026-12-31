@@ -101,6 +101,19 @@ describe('createHostSessionOverlays', () => {
 })
 
 describe('travel overlay', () => {
+  it('holds the actual completed progress for a capture until normal progress resumes', () => {
+    const { overlays, screen } = mount()
+    const arrival = { destination: 'end', x: 0, z: 0 } as const
+    overlays.travel.begin(arrival)
+    overlays.travel.progress(9, 9, true)
+    expect(overlays.travel.pending()).toEqual(arrival)
+    expect(screen('S25').attributes.has('hidden')).toBe(false)
+    expect((screen('S25').children[2] as FakeElement).textContent).toContain('9 / 9')
+    overlays.travel.progress(9, 9)
+    expect(overlays.travel.pending()).toBeUndefined()
+    expect(screen('S25').attributes.has('hidden')).toBe(true)
+  })
+
   it('holds one arrival until every chunk is resident', () => {
     const { overlays, screen } = mount()
     const arrival = { destination: 'nether', x: 12.5, z: -3.5 } as const

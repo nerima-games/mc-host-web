@@ -466,7 +466,7 @@ describe('owner initial state', () => {
         }),
         vitals: { ...SPAWN_PLAYER_VITALS, healthPoints: EntityHealthPoints(7) },
         villagers: { residents: [], trades: emptyVillagerTradeState() },
-        brewing: Result.getOrThrow(emptyBrewingState()),
+        brewing: { stands: [] },
         statusEffects: { effects: [{ type: 'speed', remainingSecs: 30, pulseClockSecs: 0, amplifier: 0 }] },
         crops: yield* Schema.decodeUnknownEffect(CropSnapshotSchema)({
           crops: [{ dimension: 'nether', position: { x: 1, y: 65, z: 2 }, crop: 'nether_wart_crop', growthSecs: 120 }],
@@ -496,7 +496,7 @@ describe('owner initial state', () => {
       expect(owned.nextSerial).toBe(1)
       expect((yield* coordinator.snapshot(GAMEPLAY_VILLAGER_TRADES_OWNER_ID, GameplayVillagerTradeSnapshotSchema)).state)
         .toEqual(loaded.villagers.trades)
-      expect((yield* coordinator.snapshot(GAMEPLAY_BREWING_OWNER_ID, BrewingStateSchema)).state).toEqual(loaded.brewing)
+      expect((yield* coordinator.snapshot(GAMEPLAY_BREWING_OWNER_ID, BrewingStateSchema)).state).toEqual(Result.getOrThrow(emptyBrewingState()))
       expect(yield* snapshotStatusEffects(yield* makeGameplayFrameState, {
         coordinator,
         playerOwnerId: GAMEPLAY_PLAYER_OWNER_ID,
@@ -561,7 +561,7 @@ describe('owner initial state', () => {
         storage: emptyStorage(),
         vitals: SPAWN_PLAYER_VITALS,
         villagers: { residents: [], trades: emptyVillagerTradeState() },
-        brewing: Result.getOrThrow(emptyBrewingState()),
+        brewing: { stands: [] },
         statusEffects: emptyStatusEffectState(),
         crops: { crops: [] },
       },
@@ -585,7 +585,7 @@ describe('owner initial state', () => {
         storage: emptyStorage(),
         vitals: SPAWN_PLAYER_VITALS,
         villagers: { residents: [], trades: emptyVillagerTradeState() },
-        brewing: Result.getOrThrow(emptyBrewingState()),
+        brewing: { stands: [] },
         statusEffects: emptyStatusEffectState(),
         crops: { crops: valid.crops.map((crop) => ({ ...crop, growthSecs: -1 })) },
       }, generatedOwnerState, { entities: [], nextSerial: EntitySerial(0) }))

@@ -77,8 +77,8 @@ export const craft = async (page: Page, intent: CraftIntent): Promise<AutopilotO
     }
     const cell = Math.floor(index / intent.grid.width) * screenWidth + (index % intent.grid.width)
     await slot(page, source).click()
-    await root(page).locator(`[data-region="crafting-grid"] [data-slot-index="${String(cell)}"]`).focus()
-    await page.keyboard.press('Enter')
+    await root(page).locator(`[data-region="crafting-grid"] [data-slot-index="${String(cell)}"]`).click({ button: 'right' })
+    await slot(page, source).click()
   }
   const before = JSON.stringify((await autopilotObservation(page)).storage.inventory.slots)
   await root(page).locator('[data-mx-ui="crafting-output"]').click()

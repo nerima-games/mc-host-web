@@ -1,10 +1,13 @@
 # Stale save model
 
 `StaleSave.tla` models one old page, its unload journal, and a new page.
-`Close` writes the journal before releasing the lock. A save transaction issued
+`Close` attempts to write the journal before releasing the lock, including the
+case where that write fails. A save transaction issued
 before release finishes before adoption or deletion; a failed comparison may
 retry. The model abstracts a whole atomic storage transaction into one step.
-It assumes the journal was written successfully and does not model its format.
+It does not model the journal format. `FailedReleaseNoIssue` checks that a failed
+journal write does not let the old page issue a new save after release. It does
+not guarantee that unsaved changes survive a failed journal write.
 The model does not cover the order within `pagehide`: the journal, the released
 marker, and the lock release. Unit tests check that order.
 
@@ -14,9 +17,10 @@ with the TLA+ tools JAR to check the fenced model. `StaleSaveBroken.cfg` and
 `StaleSaveBrokenResurrection.cfg` set `Fence` to false and check rollback and
 resurrection separately.
 `StaleSaveBrokenAdoption.cfg` leaves the live head unchanged on adoption and
-must violate `NoLoss`. `StaleSaveBrokenOldLoss.cfg` uses the same broken action
-but checks only `JournalOnRelease`, the former `NoLoss`; it still passes.
-`JournalOnRelease` separately checks the journal write.
+must violate `NoLoss`. `StaleSaveBrokenOldLoss.cfg` is a passing control: it
+assumes a successful journal write and checks only `JournalOnRelease`, the former
+`NoLoss`, even though adoption is broken. `StaleSaveBrokenRelease.cfg` disables
+the fence and must violate `FailedReleaseNoIssue` after a failed write.
 
 ## Journal adoption model
 
@@ -52,3 +56,53 @@ Each must produce the named invariant violation.
 discard journals that should be applied. `JournalAdoptionBrokenFuture.cfg`
 removes a future journal, and `JournalAdoptionBrokenRetain.cfg` keeps a
 consumed journal. Each must violate its configured invariant.
+`JournalAdoptionBrokenMatchFollows.cfg` and
+`JournalAdoptionBrokenMatchCheckpoint.cfg` independently remove the two
+adoption guards and must each violate `AdoptionMatches`.
+
+The separate `LifecycleSpec` in `formal/JournalAdoption.tla` starts with a
+valid journal for a new world, with `follows = [null]`, and an old-page head
+read already in progress. It models separate head and world-index reads and
+batches. A pending batch can succeed or fail; after
+pagehide, the old page cannot start a batch and releases its lock only when the
+pending batch settles. After a pending head batch succeeds, its index read can
+start after pagehide because that read uses `readBatch`. The model checks that
+deletion leaves neither head nor index. It serializes an issued batch before a successor's adoption or deletion,
+as required by the shared IndexedDB transaction scope.
+
+The successor's adoption and deletion acquire the world lock separately.
+Between them another page can acquire the lock; a deletion attempt while it
+is held fails without deleting. The successor's adoption is one atomic step.
+The successor can also skip adoption when the old page still holds the lock,
+or when the old page has already removed the journal. It can delete the listed
+world after the old page releases the lock.
+The model does not cover journal replacement or page destruction.
+
+The `JournalAdoptionLateWrite.cfg` counterexample holds the old page's head read
+until after pagehide, successor adoption, and deletion. If the old page's
+superseded storage guards are removed, the read sees no head and
+`adoptSessionChanges` accepts `[null]`; the resulting head batch uses the
+observed absent value as its expected value. This is the sequence in
+`test/hd-m1-platform-adoption.test.ts`.
+
+The `JournalAdoptionLateIndex.cfg` counterexample saves the old head and reads
+an absent index as `createWorldRecord`'s expected value. The title skips adoption
+because the old page holds the lock. After pagehide and lock release, the title
+deletes the world. Without the write guard, the old page starts its index batch
+after deletion; the index is still absent, so the expected value matches and
+the index alone returns. In both cases the expected-value comparison applies.
+The first fault configuration restricts exploration to the delayed-head-read
+scenario; the normal configuration has no such restriction.
+
+Run the lifecycle checks with the same JAR:
+
+```sh
+java -cp /path/to/tla2tools.jar tlc2.TLC -config formal/JournalAdoptionLifecycle.cfg formal/JournalAdoption.tla
+java -cp /path/to/tla2tools.jar tlc2.TLC -config formal/JournalAdoptionLateWrite.cfg formal/JournalAdoption.tla
+java -cp /path/to/tla2tools.jar tlc2.TLC -config formal/JournalAdoptionLateIndex.cfg formal/JournalAdoption.tla
+```
+
+The first must pass `NoResurrection`; the other two must violate it.
+
+Run `nix develop .#formal --command node scripts/formal/check.mjs` to check all
+configurations and the expected state counts of the passing configurations.

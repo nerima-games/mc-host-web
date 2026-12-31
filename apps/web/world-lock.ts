@@ -6,7 +6,7 @@ const LOCK_PREFIX = namespacedKey('world:')
 export const WORLD_IN_USE_LOAD_ERROR = 'world-in-use'
 
 export type WorldLocks = Pick<LockManager, 'request' | 'query'>
-export type HeldWorldLock = (() => void) & { readonly held: () => boolean }
+export type HeldWorldLock = (() => Promise<void>) & { readonly held: () => boolean }
 
 /** Browsers expose `navigator.locks` only in a secure context. */
 export const worldLocksOf = (navigator: { readonly locks?: LockManager }): WorldLocks | undefined => navigator.locks
@@ -23,18 +23,27 @@ export const holdWorldLock = (
   locks: WorldLocks | undefined,
   sessionId: string,
 ): Promise<HeldWorldLock | undefined> => {
-  if (locks === undefined) return Promise.resolve(Object.assign(() => {}, { held: () => false }))
+  if (locks === undefined) return Promise.resolve(Object.assign(async () => {}, { held: () => false }))
   let finish = (): void => {}
   let held = false
+  let granted = false
+  let requested = false
+  let completion: Promise<void>
   const released = new Promise<void>((resolve) => { finish = resolve })
-  const release = Object.assign(() => { held = false; finish() }, { held: () => held })
+  const release = Object.assign(() => {
+    if (!requested) { requested = true; held = false; finish() }
+    return completion
+  }, { held: () => held })
   const signal = AbortSignal.timeout(LOCK_HANDOVER_MS)
   return new Promise((resolve) => {
-    locks.request(`${LOCK_PREFIX}${sessionId}`, { signal }, (lock) => {
+    completion = locks.request(`${LOCK_PREFIX}${sessionId}`, { signal }, (lock) => {
       held = lock !== null
+      granted = held
+      if (!held) { resolve(undefined); return }
       resolve(release)
       return released
-    }).catch((error: unknown) => {
+    }).then(() => undefined).catch((error: unknown) => {
+      if (granted) throw error
       if (signal.aborted) {
         resolve(undefined)
         return

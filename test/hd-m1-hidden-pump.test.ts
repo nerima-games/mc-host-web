@@ -12,9 +12,10 @@ import { sessionState } from './fixtures/session-state'
 
 afterEach(() => { vi.unstubAllGlobals() })
 
-const setup = async (count: number) => {
+const setup = async (count: number, beforeRelease: Promise<void> = Promise.resolve()) => {
   let pump = () => {}
-  vi.stubGlobal('window', { setInterval: (f: () => void) => { pump = f; return 1 }, clearInterval: () => {}, requestAnimationFrame: () => 1, cancelAnimationFrame: () => {} })
+  const cleanupOrder: string[] = []
+  vi.stubGlobal('window', { setInterval: (f: () => void) => { pump = f; return 1 }, clearInterval: () => { cleanupOrder.push('timer') }, requestAnimationFrame: () => 1, cancelAnimationFrame: () => {} })
   vi.stubGlobal('document', { visibilityState: 'hidden', body: { setAttribute: () => {} } })
   const { frameBoundary } = createHostFrameBoundary()
   let synced = 0
@@ -44,19 +45,44 @@ const setup = async (count: number) => {
     quit: { progress: () => {}, saving: () => false }, superseded: () => false,
   })
   save.startJournal()
+  const gameplayScope = Effect.runSync(Scope.make())
+  Effect.runSync(Scope.addFinalizer(gameplayScope, Effect.sync(() => { cleanupOrder.push('debug') })))
   const preview = await startHostPreview({
     container: {}, canvas: {}, frameBoundary, inbound: stage, outbound: stage, drainMultiplayerInbound: () => Effect.void,
     drainCraftingInbound: () => {}, drainAnvilInbound: () => {}, drainEnchantingInbound: () => {}, drainPlayerDamageInbound: () => {},
     syncRenderedEntities: session.syncRenderedEntities, enqueueMultiplayerPlayerMove: () => {}, failBoot, stopPreview: () => {},
-    bootOwnsGameplayScope: createMutableState(true), gameplayScope: Effect.runSync(Scope.make()), disposeScreenshots: () => {},
-    disposeDebugOverlay: () => {}, disposeQaSurface: () => {}, tick: Effect.void, requestBackgroundFlush: () => {},
+    bootOwnsGameplayScope: createMutableState(true), gameplayScope,
+    releaseWorld: async () => { await beforeRelease; cleanupOrder.push('world-lock') },
+    disposeQaSurface: () => { cleanupOrder.push('qa') }, tick: Effect.void, requestBackgroundFlush: () => {},
     disposeMultiplayer: () => {}, disposeRuntime: () => {},
   } as never)
   finishFrame = preview.finishFrame
-  return { pump: () => pump(), save, values, synced: () => synced, failBoot }
+  return { pump: () => pump(), save, values, synced: () => synced, failBoot, preview, cleanupOrder }
 }
 
 describe('hidden pump', () => {
+  it('waits for world release before completing preview shutdown', async () => {
+    let release = (): void => {}
+    const pending = new Promise<void>((resolve) => { release = resolve })
+    const h = await setup(0, pending)
+    let stopped = false
+    const closing = h.preview.stop().then(() => { stopped = true })
+    await vi.waitFor(() => expect(h.cleanupOrder).toContain('qa'))
+    expect(stopped).toBe(false)
+    expect(h.cleanupOrder).not.toContain('world-lock')
+    release()
+    await closing
+    expect(h.cleanupOrder.at(-1)).toBe('world-lock')
+  })
+
+  it('releases the world lock after preview resources', async () => {
+    const h = await setup(0)
+    await h.preview.stop()
+    expect(h.cleanupOrder.filter((item) => item !== 'timer')).toEqual(['qa', 'debug', 'world-lock'])
+    expect(h.cleanupOrder.lastIndexOf('timer')).toBeGreaterThanOrEqual(0)
+    expect(h.cleanupOrder.lastIndexOf('timer')).toBeLessThan(h.cleanupOrder.indexOf('world-lock'))
+  })
+
   it('writes the journal at pagehide during a pump with 1000 entities', async () => {
     const h = await setup(1000)
     h.pump()

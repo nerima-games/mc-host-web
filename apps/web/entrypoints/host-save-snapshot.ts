@@ -41,6 +41,7 @@ type SnapshotContext = {
   readonly endingSeen: () => boolean
   readonly enchantmentSeed: () => number
   readonly customNames: ReadonlyMap<string, string>
+  readonly workstationItems?: () => SessionState['workstationItems']
   readonly deathDropDimension: () => Workstations['deathDropDimension']
   readonly respawn: () => Workstations['respawn']
 }
@@ -201,9 +202,11 @@ export const createHostSessionSave = (context: {
 
 export const snapshotHostSession = (context: SnapshotContext): Effect.Effect<SessionState & { readonly fishing: ReturnType<SnapshotContext['fishing']> }, unknown> => Effect.gen(function* () {
   const deathDropDimension = context.deathDropDimension
+  const workstationItems = context.workstationItems?.()
   return {
     seed: context.seed,
     ...yield* context.owned(),
+    ...(workstationItems === undefined ? {} : { workstationItems }),
     containerStorage: yield* context.containerStorage,
     time: yield* context.time,
     worldSpawn: yield* context.worldSpawn,
@@ -376,9 +379,11 @@ export const createWorldExportNotice = (
  * export notice never outlives the failure it was written under. Setting the
  * same state again is not a change and keeps the notice.
  */
-export const clearOnSaveStateChange = (container: Node, clear: () => void): void => {
-  new MutationObserver((records) => {
+export const clearOnSaveStateChange = (container: Node, clear: () => void): (() => void) => {
+  const observer = new MutationObserver((records) => {
     if (records.some((record) => record.target instanceof Element
       && record.oldValue !== record.target.getAttribute('data-screen-state'))) clear()
-  }).observe(container, { attributes: true, attributeFilter: ['data-screen-state'], attributeOldValue: true, subtree: true })
+  })
+  observer.observe(container, { attributes: true, attributeFilter: ['data-screen-state'], attributeOldValue: true, subtree: true })
+  return () => observer.disconnect()
 }

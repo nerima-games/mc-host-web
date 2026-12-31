@@ -131,13 +131,16 @@ describe('verification catalog cases', () => {
 
   it('tags every test a catalog spec declares, except where a case names one test of the spec', () => {
     // t1/K-08 is "smoke #11": only that test may report it, so a failure of another smoke test cannot fail it.
-    const only: Readonly<Record<string, readonly string[]>> = { smoke: ['#11 chunks stream in and out as the player walks'] }
+    const only: Readonly<Record<string, readonly string[]>> = {
+      multiplayer: ['joins a saved world from the title screen multiplayer form'],
+      smoke: ['#11 chunks stream in and out as the player walks'],
+    }
     for (const file of specFiles('e2e')) {
       const text = readFileSync(file, 'utf8')
-      if (!text.includes('catalogTags(')) continue
+      if (!text.includes('catalogTags(') && !text.includes('@catalog:')) continue
       const name = file.slice(file.lastIndexOf('/') + 1).replace('.e2e.ts', '')
-      const declared = [...text.matchAll(/^\s*test(?:\.fixme)?\(\s*'([^']*)'(.*)$/gm)]
-      const tagged = declared.filter((match) => match[2]!.includes('tag: CATALOG_TAGS')).map((match) => match[1]!)
+      const declared = [...text.matchAll(/^\s*(?:test|catalogTest)(?:\.fixme)?\(\s*'([^']*)'(.*)$/gm)]
+      const tagged = declared.filter((match) => match[2]!.includes('tag: CATALOG_TAGS') || match[2]!.includes('@catalog:')).map((match) => match[1]!)
       expect({ file, tagged }).toEqual({ file, tagged: only[name] ?? declared.map((match) => match[1]!) })
     }
   })

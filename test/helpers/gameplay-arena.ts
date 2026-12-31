@@ -144,6 +144,7 @@ export const makeArena = (
     simState: yield* makeSimFrameState,
     gameplayState,
     gameplayCommit,
+    markRedstoneDirty: () => {},
     gameplayBlockStateWorld: makeHostGameplayBlockStateWorld({ coordinator, chunkStores, dimensionIds }),
     isActiveDimension: () => true,
     poweredRails: new Set<string>(),

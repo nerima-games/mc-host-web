@@ -17,7 +17,7 @@ import {
   type VillagerTradeState,
 } from '@nerima-games/mx-gameplay'
 import { composeGame, DuplicateModuleContract, QA_GLOBAL_KEY } from '@nerima-games/mc-compose'
-import { composeQaBridge, installQaDispatch, makeQaArrivalPose, makeQaNamespaces, makeQaOperation, makeQaSurface, makeQaRenderCommands, makeQaWeatherCommand, observeQaBrewing, seedQaVillagerRestock, type QaDispatchTransport } from '../apps/web/qa-surface'
+import { composeQaBridge, installQaDispatch, makeQaArrivalPose, makeQaNamespaces, makeQaOperation, makeQaPersistenceNamespace, makeQaSurface, makeQaRenderCommands, makeQaWeatherCommand, observeQaBrewing, qaCatalogOf, seedQaVillagerRestock, type QaDispatchTransport } from '../apps/web/qa-surface'
 
 const namespaceName = Schema.decodeUnknownSync(QaNamespaceNameSchema)
 const operationName = Schema.decodeUnknownSync(QaOperationNameSchema)
@@ -216,6 +216,15 @@ const makeComposition = (modules: ReturnType<typeof makeQaNamespaces>) =>
   )))
 
 describe('H13-b runtime.qaCatalog', () => {
+  it('publishes t1History only when the history dependency is present', () => {
+    const withoutHistory = [makeQaPersistenceNamespace(() => undefined, async () => undefined)]
+    const withHistory = [makeQaPersistenceNamespace(() => () => ({ sequence: 1 }), async () => undefined)]
+
+    expect(qaCatalogOf(withoutHistory)).toContain('persistence.flush')
+    expect(qaCatalogOf(withoutHistory)).not.toContain('persistence.t1History')
+    expect(qaCatalogOf(withHistory)).toContain('persistence.t1History')
+  })
+
   it('lists every composed operation, including module registrations and itself, without running any', async () => {
     let calls = 0
     const counted = (name: string) => makeQaOperation(name, Schema.Null, () => { calls += 1; return null })

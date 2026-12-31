@@ -10,7 +10,7 @@ const noop = (): void => {}
 
 class TitleElement extends FakeElement {
   readonly tag: string
-  readonly removeEventListener = noop
+  override readonly removeEventListener = noop
   readonly after = noop
 
   constructor(tag: string) {

@@ -1,16 +1,18 @@
 import { BlockAxis, blockIdOf, blockPosition, ChunkAxis, chunkCoord, EnchantmentLevel, ITEM_TYPES, position, PositionAxis, WorldId, WorldWriteBatchSchema } from '@nerima-games/mc-kernel'
-import { CONTAINER_STORAGE_SNAPSHOT_VERSION, containerIdAt, durabilityForItem, emptyBrewingState, itemStack, makeWorldCommitCoordinator, maxStackCountForItem } from '@nerima-games/mc-sim'
+import { CONTAINER_STORAGE_SNAPSHOT_VERSION, containerIdAt, durabilityForItem, emptyBrewingState, emptyFurnaceState, itemStack, makeBrewingService, makeWorldCommitCoordinator, maxStackCountForItem, setBrewingBottle, WorldCommitCoordinator } from '@nerima-games/mc-sim'
 import { CHUNK_SIZE_XZ, CHUNK_VOLUME, type ChunkSource } from '@nerima-games/mc-worldgen'
 import { makeInMemoryStorage, StoragePort } from '@nerima-games/mc-save'
-import { appendDroppedItemSpawns, DroppedItemOwnerSnapshotSchema, emptyStatusEffectState, GAMEPLAY_DROPPED_ITEMS_OWNER_ID, GAMEPLAY_ENTITIES_OWNER_ID, GAMEPLAY_PLAYER_OWNER_ID, GAMEPLAY_PLAYER_STORAGE_OWNER_ID, GAMEPLAY_VITALS_OWNER_ID, gameplayOwnerRegistrations, isDroppedItemBehaviour, makeGeneratedWorld, type MobBehaviour } from '@nerima-games/mx-gameplay'
+import { appendDroppedItemSpawns, DroppedItemOwnerSnapshotSchema, emptyStatusEffectState, GAMEPLAY_BREWING_OWNER_ID, GAMEPLAY_DROPPED_ITEMS_OWNER_ID, GAMEPLAY_ENTITIES_OWNER_ID, GAMEPLAY_PLAYER_OWNER_ID, GAMEPLAY_PLAYER_STORAGE_OWNER_ID, GAMEPLAY_VITALS_OWNER_ID, gameplayOwnerRegistrations, isDroppedItemBehaviour, makeGeneratedWorld, type MobBehaviour } from '@nerima-games/mx-gameplay'
 import { Effect, Exit, Layer, Option, Result, Schema } from 'effect'
 import { describe, expect, it } from 'vitest'
 
 import { wrapContainerBreakCommit } from '../apps/web/container-break-commit'
+import { makeBrewingStands } from '../apps/web/brewing-stands'
 import { withEnchantments } from '../apps/web/enchanted-item-state'
 import { createItemMetadataStore } from '../apps/web/item-metadata-store'
 import { createHostFrameBoundary } from '../apps/web/entrypoints/host-frame'
-import { EMPTY_END_STATE, EMPTY_ENTITY_ROSTERS, EMPTY_VILLAGER_STATE, loadSession, loadSessionChunks, saveSession } from '../apps/web/session-persistence'
+import { finishHostFurnaceBreak } from '../apps/web/entrypoints/host-workstations'
+import { EMPTY_END_STATE, EMPTY_ENTITY_ROSTERS, EMPTY_VILLAGER_STATE, loadSession, loadSessionChunks, saveSession, type PersistedFurnaceState } from '../apps/web/session-persistence'
 import { snapshotOwnedSessionState } from '../apps/web/session-save-coordinator'
 import { emptySessionFields } from './fixtures/u9-session'
 
@@ -61,6 +63,152 @@ const setup = async (kind: 'chest' | 'shulker_box' | 'dispenser' | 'dropper' | '
 }
 
 describe('container destruction commits', () => {
+  it.each([true, false])('drops a brewing stand once when bound=%s', async (bound) => {
+    const fixture = await setup('chest', 27)
+    await Effect.runPromise(fixture.world.inventory.restoreContainerStorage({ version: CONTAINER_STORAGE_SNAPSHOT_VERSION, containers: [] }))
+    await Effect.runPromise(fixture.world.chunkStore.setBlock(fixture.at, Option.getOrThrow(blockIdOf('brewing_stand'))))
+    const plainBottle = Result.getOrThrow(itemStack('water_bottle', 1))
+    const bottle = { ...plainBottle, components: { ...plainBottle.components, customName: 'Named bottle' } }
+    const contents = Result.getOrThrow(setBrewingBottle(Result.getOrThrow(emptyBrewingState()), 0, bottle))
+    const stands = makeBrewingStands(bound ? { stands: [] } : { stands: [{ dimension: 'overworld', position: fixture.at, state: contents }] })
+    const service = Effect.runSync(makeBrewingService(GAMEPLAY_BREWING_OWNER_ID))
+    if (bound) {
+      await Effect.runPromise(stands.bind('overworld', fixture.at, service, fixture.raw))
+      await Effect.runPromise(service.setBottle(0, bottle).pipe(Effect.provideService(WorldCommitCoordinator, fixture.raw)))
+    }
+    const coordinator = wrapContainerBreakCommit(fixture.raw, { inventory: fixture.world.inventory, metadata: fixture.metadata, getTick: () => 5, markDirty: () => undefined, brewing: stands })
+    const batch = await fixture.batch('air')
+    await Effect.runPromise(coordinator.commit({ expectedRevision: batch.expectedWorldRevision, expectedDimensions: [{ dimension: batch.dimension, expectedRevision: batch.expectedDimensionRevision }], changes: [], blockWrite: batch }))
+    expect(fixture.drops().map((drop) => [drop.behaviour.item, drop.behaviour.count])).toEqual([['water_bottle', 1]])
+    expect(fixture.drops()[0]?.behaviour.customName).toBe('Named bottle')
+    expect(Effect.runSync(stands.snapshot(service, fixture.raw))).toEqual({ stands: [] })
+    if (bound) expect(await Effect.runPromise(stands.drainBroken(fixture.raw, 6))).toBe(true)
+    const again = await fixture.batch('air')
+    await Effect.runPromise(coordinator.commit({ expectedRevision: again.expectedWorldRevision, expectedDimensions: [{ dimension: again.dimension, expectedRevision: again.expectedDimensionRevision }], changes: [], blockWrite: again }))
+    expect(fixture.drops().map((drop) => drop.behaviour.item)).toEqual(['water_bottle'])
+  })
+
+  it('drops a late insertion once after the broken stand has settled', async () => {
+    const fixture = await setup('chest', 27)
+    await Effect.runPromise(fixture.world.inventory.restoreContainerStorage({ version: CONTAINER_STORAGE_SNAPSHOT_VERSION, containers: [] }))
+    await Effect.runPromise(fixture.world.chunkStore.setBlock(fixture.at, Option.getOrThrow(blockIdOf('brewing_stand'))))
+    const stands = makeBrewingStands()
+    const service = Effect.runSync(makeBrewingService(GAMEPLAY_BREWING_OWNER_ID))
+    await Effect.runPromise(stands.bind('overworld', fixture.at, service, fixture.raw))
+    const coordinator = wrapContainerBreakCommit(fixture.raw, { inventory: fixture.world.inventory, metadata: fixture.metadata, getTick: () => 5, markDirty: () => undefined, brewing: stands })
+    const batch = await fixture.batch('air')
+    await Effect.runPromise(coordinator.commit({ expectedRevision: batch.expectedWorldRevision, expectedDimensions: [{ dimension: batch.dimension, expectedRevision: batch.expectedDimensionRevision }], changes: [], blockWrite: batch }))
+    await Effect.runPromise(service.setBottle(0, Result.getOrThrow(itemStack('water_bottle', 1))).pipe(Effect.provideService(WorldCommitCoordinator, fixture.raw)))
+    expect(await Effect.runPromise(stands.drainBroken(fixture.raw, 6))).toBe(true)
+    expect(await Effect.runPromise(stands.drainBroken(fixture.raw, 7))).toBe(false)
+    expect(fixture.drops().map((drop) => [drop.behaviour.item, drop.behaviour.count])).toEqual([['water_bottle', 1]])
+    expect(Effect.runSync(stands.snapshot(service, fixture.raw))).toEqual({ stands: [] })
+  })
+
+  it('settles the host furnace state and its pending advances after a successful block commit', async () => {
+    const state = await setup('chest', 27)
+    const key = JSON.stringify(['overworld', 1, 64, 1])
+    const other = JSON.stringify(['overworld', 2, 64, 1])
+    const output = Result.getOrThrow(itemStack('iron_ingot', 2))
+    const furnace = { dimension: 'overworld' as const, position: state.at, state: { ...Result.getOrThrow(emptyFurnaceState()), output } }
+    const furnaceStates = new Map<string, PersistedFurnaceState>([[key, furnace], [other, furnace]])
+    const pending = new Map([['one', key], ['two', other], ['three', key]])
+    const deferred = new Map([[key, 4], [other, 5]])
+    const experience: Array<typeof output> = []
+    const coordinator = wrapContainerBreakCommit(state.raw, {
+      inventory: state.world.inventory, metadata: state.metadata, getTick: () => 5, markDirty: () => undefined, furnaceStates,
+      finishFurnaceBreak: (id, value) => finishHostFurnaceBreak({ furnaceStates, pendingFurnaceAdvances: pending,
+        deferredFurnaceAdvanceSecs: deferred, pendingFurnaceExperience: experience }, id, value),
+    })
+    await Effect.runPromise(state.world.inventory.drainContainer(state.id))
+    await Effect.runPromise(state.world.chunkStore.setBlock(state.at, Option.getOrThrow(blockIdOf('furnace'))))
+    const batch = await state.batch('air')
+    await Effect.runPromise(coordinator.commit({ expectedRevision: batch.expectedWorldRevision,
+      expectedDimensions: [{ dimension: batch.dimension, expectedRevision: batch.expectedDimensionRevision }], changes: [], blockWrite: batch }))
+    expect([...furnaceStates.keys()]).toEqual([other])
+    expect([...pending]).toEqual([['two', other]])
+    expect([...deferred]).toEqual([[other, 5]])
+    expect(experience).toEqual([output])
+    expect(state.drops().map((drop) => [drop.behaviour.item, drop.behaviour.count])).toEqual([['iron_ingot', 2]])
+  })
+
+  it('rejects a furnace snapshot commit when the dropped-item snapshot is stale', async () => {
+    const state = await setup('chest', 27)
+    const key = JSON.stringify(['overworld', 1, 64, 1])
+    const furnace = { dimension: 'overworld' as const, position: state.at, state: { ...Result.getOrThrow(emptyFurnaceState()),
+      input: Result.getOrThrow(itemStack('iron_ore', 2)) } }
+    const furnaceStates = new Map([[key, furnace]])
+    await Effect.runPromise(state.world.inventory.drainContainer(state.id))
+    await Effect.runPromise(state.world.chunkStore.setBlock(state.at, Option.getOrThrow(blockIdOf('furnace'))))
+    const batch = await state.batch('air')
+    const racing = { ...state.raw, commitFromSnapshot: ((ownerId, schema, build) => Effect.gen(function* () {
+      const current = yield* state.raw.snapshot(GAMEPLAY_DROPPED_ITEMS_OWNER_ID, DroppedItemOwnerSnapshotSchema)
+      yield* state.raw.commit({ expectedRevision: current.revision, expectedDimensions: [], changes: [
+        { ownerId: GAMEPLAY_DROPPED_ITEMS_OWNER_ID, state: current.state },
+      ] })
+      return yield* state.raw.commitFromSnapshot(ownerId, schema, build)
+    })) satisfies typeof state.raw.commitFromSnapshot }
+    const coordinator = wrapContainerBreakCommit(racing, { inventory: state.world.inventory, metadata: state.metadata,
+      getTick: () => 5, markDirty: () => undefined, furnaceStates, finishFurnaceBreak: (id) => { furnaceStates.delete(id) } })
+    const result = await Effect.runPromise(Effect.result(coordinator.commitFromSnapshot(GAMEPLAY_DROPPED_ITEMS_OWNER_ID,
+      DroppedItemOwnerSnapshotSchema, (snapshot) => Effect.succeed({ expectedRevision: snapshot.revision,
+        expectedDimensions: [{ dimension: batch.dimension, expectedRevision: batch.expectedDimensionRevision }], changes: [],
+        blockWrite: { ...batch, expectedWorldRevision: snapshot.revision } }))))
+    expect(Result.isFailure(result)).toBe(true)
+    if (Result.isFailure(result)) expect(result.failure._tag).toBe('WorldRevisionConflict')
+    expect(furnaceStates.get(key)).toEqual(furnace)
+    expect(state.drops()).toEqual([])
+    expect(await Effect.runPromise(state.world.chunkStore.getBlock(state.at))).toEqual({ _tag: 'Block', block: Option.getOrThrow(blockIdOf('furnace')) })
+  })
+  it.each(['furnace', 'smoker', 'blast_furnace'] as const)('settles %s contents with the block write', async (kind) => {
+    const state = await setup('chest', 27)
+    const key = JSON.stringify(['overworld', 1, 64, 1])
+    const furnaceStates = new Map([[key, { dimension: 'overworld' as const, position: state.at, state: {
+      ...Result.getOrThrow(emptyFurnaceState()), station: kind,
+      input: Result.getOrThrow(itemStack('iron_ore', 2)), fuel: Result.getOrThrow(itemStack('coal', 3)), output: Result.getOrThrow(itemStack('iron_ingot', 4)),
+    } }]])
+    const coordinator = wrapContainerBreakCommit(state.raw, {
+      inventory: state.world.inventory, metadata: state.metadata, getTick: () => 5, markDirty: () => undefined,
+      furnaceStates, finishFurnaceBreak: (id: string) => { furnaceStates.delete(id) },
+    })
+    await Effect.runPromise(state.world.inventory.drainContainer(state.id))
+    await Effect.runPromise(state.world.chunkStore.setBlock(state.at, Option.getOrThrow(blockIdOf(kind))))
+    const batch = await state.batch('air')
+    await Effect.runPromise(coordinator.commit({ expectedRevision: batch.expectedWorldRevision,
+      expectedDimensions: [{ dimension: batch.dimension, expectedRevision: batch.expectedDimensionRevision }], changes: [], blockWrite: batch }))
+    expect(state.drops().map((drop) => [drop.behaviour.item, drop.behaviour.count])).toEqual([['iron_ore', 2], ['coal', 3], ['iron_ingot', 4]])
+    expect(furnaceStates.size).toBe(0)
+  })
+
+  it.each(['furnace', 'smoker', 'blast_furnace'] as const)('keeps %s contents on a furnace replacement or failed commit', async (kind) => {
+    const state = await setup('chest', 27)
+    const key = JSON.stringify(['overworld', 1, 64, 1])
+    const furnace = { dimension: 'overworld' as const, position: state.at, state: {
+      ...Result.getOrThrow(emptyFurnaceState()), station: kind, input: Result.getOrThrow(itemStack('iron_ore', 2)),
+    } }
+    const furnaceStates = new Map([[key, furnace]])
+    const coordinator = wrapContainerBreakCommit(state.raw, {
+      inventory: state.world.inventory, metadata: state.metadata, getTick: () => 5, markDirty: () => undefined,
+      furnaceStates, finishFurnaceBreak: (id) => { furnaceStates.delete(id) },
+    })
+    await Effect.runPromise(state.world.inventory.drainContainer(state.id))
+    await Effect.runPromise(state.world.chunkStore.setBlock(state.at, Option.getOrThrow(blockIdOf(kind))))
+    const batch = Schema.decodeUnknownSync(WorldWriteBatchSchema)({
+      world: coordinator.worldId, expectedWorldRevision: Effect.runSync(coordinator.revision), dimension: 'overworld',
+      expectedDimensionRevision: Effect.runSync(coordinator.dimensionRevision('overworld')),
+      edits: [{ position: state.at, block: Option.getOrThrow(blockIdOf('smoker')) }],
+    })
+    await Effect.runPromise(coordinator.commit({ expectedRevision: batch.expectedWorldRevision,
+      expectedDimensions: [{ dimension: batch.dimension, expectedRevision: batch.expectedDimensionRevision }], changes: [], blockWrite: batch }))
+    const stale = await state.batch('air')
+    const owner = Effect.runSync(state.raw.snapshot(GAMEPLAY_DROPPED_ITEMS_OWNER_ID, DroppedItemOwnerSnapshotSchema))
+    await Effect.runPromise(state.raw.commit({ expectedRevision: owner.revision, expectedDimensions: [], changes: [{ ownerId: GAMEPLAY_DROPPED_ITEMS_OWNER_ID, state: owner.state }] }))
+    const failed = await Effect.runPromiseExit(coordinator.commit({ expectedRevision: stale.expectedWorldRevision,
+      expectedDimensions: [{ dimension: stale.dimension, expectedRevision: stale.expectedDimensionRevision }], changes: [], blockWrite: stale }))
+    expect(Exit.isFailure(failed)).toBe(true)
+    expect(furnaceStates.get(key)).toEqual(furnace)
+    expect(state.drops()).toEqual([])
+  })
   it.each([
     ['chest', 27], ['shulker_box', 27], ['dispenser', 9], ['dropper', 9], ['hopper', 5],
   ] as const)('spills %s contents with the block write', async (kind, capacity) => {
@@ -342,7 +490,7 @@ describe('container destruction commits', () => {
       containerStorage: await Effect.runPromise(state.world.inventory.containerStorageSnapshot),
       time: { ticks: 0, dayLengthTicks: 24_000 }, weather: { weather: 'clear' as const, remainingSecs: 120 },
       redstone: { levers: [], outputs: [] }, furnaces: [], portals: [],
-      villagers: EMPTY_VILLAGER_STATE, brewing: Result.getOrThrow(emptyBrewingState()),
+      villagers: EMPTY_VILLAGER_STATE, brewing: { stands: [] },
       statusEffects: emptyStatusEffectState(), end: EMPTY_END_STATE,
     }
     const chunk = await Effect.runPromise(state.world.chunkStore.snapshot(chunkCoord(ChunkAxis(0), ChunkAxis(0))))

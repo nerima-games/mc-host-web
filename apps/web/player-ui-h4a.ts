@@ -257,7 +257,7 @@ export type PlayerPauseContext<Button extends PauseButton> = {
     removeEventListener(type: string, listener: EventListener): void
     exitPointerLock(): void
   }
-  readonly parent: DomElement & Pick<HTMLElement, 'inert' | 'hidden'>
+  readonly parent: DomElement & Pick<HTMLElement, 'inert' | 'hidden' | 'replaceChildren'>
   readonly canvas: DomElement & { focus(): void; requestPointerLock(): void | Promise<void> }
   readonly gameShell: Pick<HTMLElement, 'inert'>
   readonly settingsView: {
@@ -533,6 +533,7 @@ export const installPlayerPauseMenu = <Button extends PauseButton>(context: Play
     clearError,
     hold,
     destroy: () => {
+      if (disposed) return
       disposed = true
       context.quit.dispose()
       context.document.removeEventListener('pointerlockchange', pointerLockChanged)
@@ -540,6 +541,9 @@ export const installPlayerPauseMenu = <Button extends PauseButton>(context: Play
       context.document.removeEventListener('keydown', handleTab)
       unsubscribePointer()
       view.destroy()
+      context.parent.replaceChildren()
+      context.parent.hidden = true
+      context.parent.inert = false
     },
   }
 }

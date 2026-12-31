@@ -237,7 +237,7 @@ test.describe('player inventory experience', () => {
       await source.dragTo(craftingCell)
 
       await expect(page.locator('body')).toHaveAttribute('data-equipment-action', 'accepted')
-      await expect(source).toHaveAttribute('aria-label', /: オークの原木、1 個$/)
+      await expect(source).toHaveAttribute('aria-label', /空き/)
       await expect(craftingCell).toHaveAttribute('aria-label', /: オークの原木、1 個$/)
       await expect(output).toHaveAttribute('aria-label', /: オークの板材、4 個$/)
     })
@@ -279,6 +279,15 @@ test.describe('player inventory experience', () => {
         `[data-region="main"] [data-mx-ui="slot"][aria-label*=": ${displayName}、"]`,
       ).first()
     }
+    const placeIngredients = async (item: ItemType, cells: ReadonlyArray<number>): Promise<void> => {
+      const source = inventoryItemSlot(item)
+      const region = await source.evaluate((element) => element.closest('[data-region]')?.getAttribute('data-region'))
+      const index = await source.getAttribute('data-slot-index')
+      const originalSlot = inventory.locator(`[data-region="${region}"] [data-mx-ui="slot"][data-slot-index="${index}"]`)
+      await source.click()
+      for (const cell of cells) await craftingCells.nth(cell).click({ button: 'right' })
+      await originalSlot.click()
+    }
 
     const hotbar = page.locator('#hud-root [data-mx-ui="hotbar"]')
     let expectedSlotIndex = -1
@@ -309,18 +318,15 @@ test.describe('player inventory experience', () => {
     await expect(inventory).toBeVisible()
     await expect(inventoryItemSlot('oak_log')).toHaveAttribute('aria-label', /: オークの原木、3 個$/)
 
+    await inventoryItemSlot('oak_log').click()
+    await craftingCells.nth(0).click()
     for (let craftIndex = 0; craftIndex < 3; craftIndex += 1) {
-      await inventoryItemSlot('oak_log').click()
-      await craftingCells.nth(0).click()
       await expect(output).toHaveAttribute('aria-label', /: オークの板材、4 個$/)
       await output.click()
     }
     await expect(inventoryItemSlot('oak_planks')).toHaveAttribute('aria-label', /: オークの板材、12 個$/)
 
-    for (const cellIndex of [0, 1, 2, 3]) {
-      await inventoryItemSlot('oak_planks').click()
-      await craftingCells.nth(cellIndex).click()
-    }
+    await placeIngredients('oak_planks', [0, 1, 2, 3])
     await expect(output).toHaveAttribute('aria-label', /: 工作台、1 個$/)
     await output.click()
 
@@ -352,21 +358,12 @@ test.describe('player inventory experience', () => {
     await expect(inventory).toHaveAttribute('aria-label', 'Crafting Table')
     await expect(craftingCells).toHaveCount(9)
 
-    for (const cellIndex of [0, 3]) {
-      await inventoryItemSlot('oak_planks').click()
-      await craftingCells.nth(cellIndex).click()
-    }
+    await placeIngredients('oak_planks', [0, 3])
     await expect(output).toHaveAttribute('aria-label', /: 棒、4 個$/)
     await output.click()
 
-    for (const cellIndex of [0, 1, 2]) {
-      await inventoryItemSlot('oak_planks').click()
-      await craftingCells.nth(cellIndex).click()
-    }
-    for (const cellIndex of [4, 7]) {
-      await inventoryItemSlot('stick').click()
-      await craftingCells.nth(cellIndex).click()
-    }
+    await placeIngredients('oak_planks', [0, 1, 2])
+    await placeIngredients('stick', [4, 7])
     await expect(output).toHaveAttribute('aria-label', /: 木のつるはし、1 個$/)
     await output.click()
     await expect(inventoryItemSlot('wooden_pickaxe')).toHaveAttribute(
@@ -435,14 +432,8 @@ test.describe('player inventory experience', () => {
     await expect(inventory).toBeVisible()
     await expect(inventory).toHaveAttribute('aria-label', 'Crafting Table')
 
-    for (const cellIndex of [0, 1, 2]) {
-      await inventoryItemSlot('cobblestone').click()
-      await craftingCells.nth(cellIndex).click()
-    }
-    for (const cellIndex of [4, 7]) {
-      await inventoryItemSlot('stick').click()
-      await craftingCells.nth(cellIndex).click()
-    }
+    await placeIngredients('cobblestone', [0, 1, 2])
+    await placeIngredients('stick', [4, 7])
     await expect(output).toHaveAttribute('aria-label', /: 石のつるはし、1 個$/)
     await output.click()
     await expect(inventoryItemSlot('stone_pickaxe')).toHaveAttribute(
@@ -479,10 +470,7 @@ test.describe('player inventory experience', () => {
     await expect(inventory).toBeVisible()
     await expect(inventory).toHaveAttribute('aria-label', 'Crafting Table')
 
-    for (const cellIndex of [0, 1, 2, 3, 5, 6, 7, 8]) {
-      await inventoryItemSlot('cobblestone').click()
-      await craftingCells.nth(cellIndex).click()
-    }
+    await placeIngredients('cobblestone', [0, 1, 2, 3, 5, 6, 7, 8])
     await expect(output).toHaveAttribute('aria-label', /: かまど、1 個$/)
     await output.click()
     await expect(inventoryItemSlot('furnace')).toHaveAttribute('aria-label', /: かまど、1 個$/)
@@ -580,21 +568,12 @@ test.describe('player inventory experience', () => {
     await expect(inventory).toBeVisible()
     await expect(inventory).toHaveAttribute('aria-label', 'Crafting Table')
 
-    for (const cellIndex of [0, 3]) {
-      await inventoryItemSlot('oak_planks').click()
-      await craftingCells.nth(cellIndex).click()
-    }
+    await placeIngredients('oak_planks', [0, 3])
     await expect(output).toHaveAttribute('aria-label', /: 棒、4 個$/)
     await output.click()
 
-    for (const cellIndex of [0, 1, 2]) {
-      await inventoryItemSlot('iron_ingot').click()
-      await craftingCells.nth(cellIndex).click()
-    }
-    for (const cellIndex of [4, 7]) {
-      await inventoryItemSlot('stick').click()
-      await craftingCells.nth(cellIndex).click()
-    }
+    await placeIngredients('iron_ingot', [0, 1, 2])
+    await placeIngredients('stick', [4, 7])
     await expect(output).toHaveAttribute('aria-label', /: 鉄のつるはし、1 個$/)
     await output.click()
     await expect(inventoryItemSlot('iron_pickaxe')).toHaveAttribute(
@@ -627,14 +606,8 @@ test.describe('player inventory experience', () => {
     await expect(inventory).toBeVisible()
     await expect(inventory).toHaveAttribute('aria-label', 'Crafting Table')
 
-    for (const cellIndex of [0, 1, 2]) {
-      await inventoryItemSlot('diamond').click()
-      await craftingCells.nth(cellIndex).click()
-    }
-    for (const cellIndex of [4, 7]) {
-      await inventoryItemSlot('stick').click()
-      await craftingCells.nth(cellIndex).click()
-    }
+    await placeIngredients('diamond', [0, 1, 2])
+    await placeIngredients('stick', [4, 7])
     await expect(output).toHaveAttribute('aria-label', /: ダイヤモンドのつるはし、1 個$/)
     await output.click()
     await expect(inventoryItemSlot('diamond_pickaxe')).toHaveAttribute(

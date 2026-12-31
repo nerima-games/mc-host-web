@@ -1,6 +1,6 @@
 import { expect, type Page } from '@playwright/test'
-import { BLOCK_TYPES, blockIdOf, propertyOfBlockId, type BlockType } from '@nerima-games/mc-kernel'
-import { Option, Result } from 'effect'
+import { BLOCK_TYPES, blockIdOf, type BlockType } from '@nerima-games/mc-kernel'
+import { Option } from 'effect'
 
 import { lockPointer, lookAt } from '../../drivers/input'
 import { test } from '../cases/measured.ts'
@@ -9,12 +9,23 @@ import { openSave, type CatalogScene } from './sky-scene'
 const idOf = (block: BlockType) =>Option.getOrThrow(blockIdOf(block))
 const VISIBLE = BLOCK_TYPES.filter((block) => block !== 'air')
 
-/** A full cube has to show on every face; any other shape only has to show from somewhere. */
-const isFullCube = (block: BlockType): boolean =>
-  // A portal is a flat sheet, seen edge-on from four sides, although the kernel gives it a full cube's shape.
-  block !== 'nether_portal'
-  && Result.getOrThrow(propertyOfBlockId(idOf(block), 'renderKind')) === 'cube'
-  && Result.getOrThrow(propertyOfBlockId(idOf(block), 'collisionShape')) === 'full'
+const SIX_FACES: ReadonlySet<BlockType> = new Set([
+  'stone', 'cobblestone', 'dirt', 'grass_block', 'sand', 'gravel', 'oak_log', 'oak_planks', 'oak_leaves', 'glass',
+  'glowstone', 'bedrock', 'piston', 'snow', 'granite', 'diorite', 'andesite', 'deepslate', 'obsidian', 'smooth_basalt',
+  'calcite', 'amethyst_block', 'amethyst_cluster', 'sandstone', 'prismarine', 'soul_sand', 'ice', 'farmland',
+  'coal_ore', 'iron_ore', 'gold_ore', 'diamond_ore', 'redstone_ore', 'lapis_ore', 'emerald_ore',
+  'deepslate_coal_ore', 'deepslate_iron_ore', 'deepslate_gold_ore', 'deepslate_diamond_ore', 'deepslate_redstone_ore',
+  'deepslate_lapis_ore', 'deepslate_emerald_ore', 'coal_block', 'iron_block', 'gold_block', 'diamond_block',
+  'redstone_block', 'lapis_block', 'emerald_block', 'wheat_crop', 'potato_crop', 'nether_wart_crop', 'redstone_wire',
+  'redstone_torch', 'redstone_wall_torch', 'lever', 'stone_button', 'repeater', 'redstone_lamp', 'redstone_lamp_lit',
+  'observer', 'comparator', 'dispenser', 'dropper', 'hopper', 'piston_head', 'end_stone', 'end_portal_frame',
+  'end_portal_frame_filled', 'chorus_flower', 'chorus_plant', 'dragon_egg', 'end_crystal', 'end_gateway', 'end_rod',
+  'end_stone_bricks', 'ender_chest', 'purpur_block', 'purpur_pillar', 'purpur_stairs', 'shulker_box', 'crafting_table',
+  'furnace', 'chest', 'door', 'door_open', 'oak_stairs', 'anvil', 'cauldron', 'water_cauldron', 'bed', 'enchanting_table',
+  'brewing_stand', 'tnt', 'nether_brick', 'netherrack', 'soul_soil', 'copper_ore', 'deepslate_copper_ore', 'bookshelf',
+  'sticky_piston', 'copper_block', 'smoker', 'blast_furnace', 'spruce_log', 'spruce_leaves', 'jungle_log', 'jungle_leaves',
+  'acacia_log', 'acacia_leaves',
+])
 
 const FEET = { x: 8.5, y: 200, z: 8.5 }
 const EYE = { x: FEET.x, y: FEET.y + 1.62, z: FEET.z }
@@ -223,7 +234,7 @@ for (const block of VISIBLE) {
       }
       const wanted = hidden.length === COPIES.length
         ? hidden
-        : hidden.filter((face) => isFullCube(block) && !LEFT_OUT_BY_MINECRAFT.some((pair) => pair.block === block && pair.face === face))
+        : hidden.filter((face) => SIX_FACES.has(block) && !LEFT_OUT_BY_MINECRAFT.some((pair) => pair.block === block && pair.face === face))
       problems.push(...wanted.map((face) => `${face}: not visible`))
       expect(problems).toEqual([])
     })

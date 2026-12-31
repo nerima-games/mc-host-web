@@ -70,7 +70,7 @@ export type HostTravelOverlay = {
   /** Holds the simulation until `progress` reports every chunk resident. */
   readonly begin: (arrival: TravelArrival) => void
   readonly pending: () => TravelArrival | undefined
-  readonly progress: (done: number, total: number) => void
+  readonly progress: (done: number, total: number, hold?: boolean) => void
   readonly cancel: () => void
 }
 
@@ -217,9 +217,9 @@ export const createHostSessionOverlays = (context: {
         renderTravel(to, 0, 0)
       },
       pending: () => arrival,
-      progress: (done, total) => {
+      progress: (done, total, hold = false) => {
         if (arrival === undefined) return
-        if (done < total) return renderTravel(arrival, done, total)
+        if (hold || done < total) return renderTravel(arrival, done, total)
         arrival = undefined
         travelView.render(undefined)
       },

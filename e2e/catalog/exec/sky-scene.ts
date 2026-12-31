@@ -1,5 +1,5 @@
 import { expect, type Page } from '@playwright/test'
-import { BlockId, blockTypeOfId, type BlockType } from '@nerima-games/mc-kernel'
+import { BlockId, blockTypeOfId, type BlockStateValues, type BlockType } from '@nerima-games/mc-kernel'
 import type { TotalExperience } from '@nerima-games/mc-sim'
 import { initialBehaviourOfKind } from '@nerima-games/mx-gameplay'
 import { Result } from 'effect'
@@ -16,7 +16,7 @@ const BASE = 'F01'
  * Blocks are `[x, y, z, blockId]` with x and z inside that chunk.
  */
 export type CatalogScene = {
-  readonly blocks: ReadonlyArray<readonly [number, number, number, number]>
+  readonly blocks: ReadonlyArray<readonly [number, number, number, number, (BlockStateValues | undefined)?]>
   readonly feetPosition: { readonly x: number; readonly y: number; readonly z: number }
   readonly ticks: number
   readonly enchantmentSeed?: number
@@ -54,7 +54,7 @@ const sceneOf = (slots: ReadonlyArray<SlotSpec | undefined>, sky: CatalogScene |
     ...(sky.equipment === undefined ? {} : { equipment: sky.equipment }),
     ...(sky.difficulty === undefined ? {} : { difficulty: sky.difficulty }),
     ...(sky.mode === undefined ? {} : { mode: sky.mode }),
-    blocks: sky.blocks.map(([x, y, z, id]) => ({ dimension: 'overworld', at: { x, y, z }, block: blockOf(id) })),
+    blocks: sky.blocks.map(([x, y, z, id, state]) => ({ dimension: 'overworld', at: { x, y, z }, block: blockOf(id), ...(state === undefined ? {} : { state }) })),
     state: {
       workstations,
       // Diagonal, so that the click which locks the pointer hits none of the blocks a scene places along the axes.

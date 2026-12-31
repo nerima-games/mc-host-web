@@ -13,11 +13,12 @@ const WORLD_SEED_POLL_MS = 25
 
 export const connectHostMultiplayer = async (
   sessionId: string,
+  search: string,
   failBoot: HostBootFailure,
 ): Promise<Extract<MultiplayerConnectionResult, { readonly status: 'started' }> | undefined> => {
   const connection = await Effect.runPromise(connectMultiplayer({
     sessionId,
-    search: window.location.search,
+    search,
     href: window.location.href,
     getSessionStorage: () => window.sessionStorage,
     getLocalStorage: () => window.localStorage,
@@ -26,8 +27,8 @@ export const connectHostMultiplayer = async (
   return connection.status === 'failed' ? undefined : connection
 }
 
-export const leaveHostMultiplayer = (multiplayer: Multiplayer): void => {
-  if (multiplayer === undefined) return
+export const leaveHostMultiplayer = (multiplayer: Multiplayer): Promise<void> => {
+  if (multiplayer === undefined) return Promise.resolve()
   const leave = encodeFrame({
     _tag: 'PlayerLeave',
     player: multiplayer.query.player,
@@ -38,7 +39,7 @@ export const leaveHostMultiplayer = (multiplayer: Multiplayer): void => {
         Effect.andThen(multiplayer.transport.close),
       )
     : multiplayer.transport.close
-  void Effect.runPromise(close)
+  return Effect.runPromise(close)
 }
 
 export type HostWorldHandshake = {

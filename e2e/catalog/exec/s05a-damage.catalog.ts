@@ -185,6 +185,21 @@ const firstLoss = async (page: Page, from?: number): Promise<number> => {
 
 const lossFrom = async (page: Page, cause: Cause, equipment?: CatalogScene['equipment']): Promise<number> => {
   await open(page, cause, 20, equipment)
+  const snapshot = await callQa<{
+    readonly inventory: {
+      readonly equipment: Readonly<Record<string, {
+        readonly item: string
+        readonly components?: { readonly enchantments?: Readonly<Record<string, number>> }
+      } | null>>
+    }
+  }>(page, 'gameplay.snapshot')
+  for (const slot of ['head', 'chest', 'legs', 'feet'] as const) {
+    const expected = equipment?.[slot]
+    const actual = snapshot.inventory.equipment[slot]
+    expect(actual?.item ?? null, `${slot} equipment`).toBe(expected?.item ?? null)
+    expect(actual?.components?.enchantments?.['minecraft:protection'] ?? 0, `${slot} Protection`)
+      .toBe(expected?.enchantments?.protection ?? 0)
+  }
   await cause.act?.(page)
   return firstLoss(page, cause.once === true ? 20 : undefined)
 }

@@ -1,6 +1,6 @@
 import { assert, describe, it } from '@effect/vitest'
 import { BlockAxis, blockIdOf, blockPosition } from '@nerima-games/mc-kernel'
-import { CONTAINER_STORAGE_SNAPSHOT_VERSION, containerIdAt, DEFAULT_TNT_FUSE_SECS, itemStack, TNT_REPLICATED_OWNER_ID, TntServiceSnapshotSchema } from '@nerima-games/mc-sim'
+import { CONTAINER_STORAGE_SNAPSHOT_VERSION, containerIdAt, DEFAULT_TNT_FUSE_SECS, emptyFurnaceState, itemStack, TNT_REPLICATED_OWNER_ID, TntServiceSnapshotSchema } from '@nerima-games/mc-sim'
 import { CREEPER_FUSE_SECS, DroppedItemOwnerSnapshotSchema, GAMEPLAY_DROPPED_ITEMS_OWNER_ID } from '@nerima-games/mx-gameplay'
 import { Effect } from 'effect'
 import { wrapContainerBreakCommit } from '../apps/web/container-break-commit'
@@ -13,6 +13,23 @@ import { FLOOR_Y, makeArena } from './helpers/gameplay-arena'
 const FUSE_TICKS = Math.ceil(DEFAULT_TNT_FUSE_SECS / FIXED_TICK_SECS)
 
 describe('primed TNT through the host wiring', () => {
+  it.effect('drops furnace contents destroyed by TNT', () => Effect.gen(function* () {
+    const at = blockPosition(BlockAxis(9), BlockAxis(FLOOR_Y), BlockAxis(12))
+    const key = JSON.stringify(['overworld', at.x, at.y, at.z])
+    const input = yield* Effect.fromResult(itemStack('iron_ore', 2))
+    const furnaceStates = new Map([[key, { dimension: 'overworld' as const, position: at, state: { ...(yield* Effect.fromResult(emptyFurnaceState())), input } }]])
+    const metadata = createItemMetadataStore()
+    const arena = yield* makeArena('cow', 12, false, (coordinator, inventory) => wrapContainerBreakCommit(coordinator, {
+      inventory, metadata, getTick: () => 0, markDirty: () => undefined, furnaceStates,
+      finishFurnaceBreak: (id: string) => { furnaceStates.delete(id) },
+    }))
+    yield* arena.chunkStore.setBlock(at, yield* Effect.fromOption(blockIdOf('furnace')))
+    yield* makeFireDispenser({ coordinator: arena.coordinator, launch: () => undefined })('PrimeTnt', 'overworld', { x: 8, y: FLOOR_Y + 1, z: 12 }, 'east')
+    for (let tick = 0; tick < FUSE_TICKS * 1.5; tick += 1) yield* arena.tick
+    const drops = yield* arena.coordinator.snapshot(GAMEPLAY_DROPPED_ITEMS_OWNER_ID, DroppedItemOwnerSnapshotSchema)
+    assert.strictEqual(drops.state.items.filter((drop) => drop.behaviour.item === 'iron_ore').reduce((sum, drop) => sum + drop.behaviour.count, 0), 2)
+    assert.strictEqual(furnaceStates.size, 0)
+  }))
   it.effect('drops the contents of a container destroyed by TNT', () => Effect.gen(function* () {
     const metadata = createItemMetadataStore()
     const arena = yield* makeArena('cow', 12, false, (coordinator, inventory) => wrapContainerBreakCommit(coordinator, {
@@ -79,6 +96,22 @@ describe('primed TNT through the host wiring', () => {
 })
 
 describe('creeper explosion through the host wiring', () => {
+  it.effect('drops furnace contents destroyed by a creeper', () => Effect.gen(function* () {
+    const at = blockPosition(BlockAxis(8), BlockAxis(FLOOR_Y), BlockAxis(3))
+    const key = JSON.stringify(['overworld', at.x, at.y, at.z])
+    const input = yield* Effect.fromResult(itemStack('iron_ore', 2))
+    const furnaceStates = new Map([[key, { dimension: 'overworld' as const, position: at, state: { ...(yield* Effect.fromResult(emptyFurnaceState())), input } }]])
+    const metadata = createItemMetadataStore()
+    const arena = yield* makeArena('creeper', 2, false, (coordinator, inventory) => wrapContainerBreakCommit(coordinator, {
+      inventory, metadata, getTick: () => 0, markDirty: () => undefined, furnaceStates,
+      finishFurnaceBreak: (id: string) => { furnaceStates.delete(id) },
+    }))
+    yield* arena.chunkStore.setBlock(at, yield* Effect.fromOption(blockIdOf('furnace')))
+    for (let tick = 0; tick < Math.ceil(CREEPER_FUSE_SECS / FIXED_TICK_SECS) * 2; tick += 1) yield* arena.tick
+    const drops = yield* arena.coordinator.snapshot(GAMEPLAY_DROPPED_ITEMS_OWNER_ID, DroppedItemOwnerSnapshotSchema)
+    assert.strictEqual(drops.state.items.filter((drop) => drop.behaviour.item === 'iron_ore').reduce((sum, drop) => sum + drop.behaviour.count, 0), 2)
+    assert.strictEqual(furnaceStates.size, 0)
+  }))
   it.effect('drops the contents of a container destroyed by a creeper', () => Effect.gen(function* () {
     const metadata = createItemMetadataStore()
     const arena = yield* makeArena('creeper', 2, false, (coordinator, inventory) => wrapContainerBreakCommit(coordinator, {
