@@ -35,6 +35,7 @@ export const createHostWorldVisit = (context: {
   readonly sessionId: string
   /** Gives up the lock this tab entered the world with. */
   readonly releaseWorld: () => Promise<void>
+  readonly retainPageLifecycle?: () => boolean
   readonly now?: () => number
 }): HostWorldVisit => {
   const { sessionId, now = Date.now } = context
@@ -149,6 +150,7 @@ export const createHostWorldVisit = (context: {
       if (!disposing) {
         disposing = true
         const removeListeners = (): void => {
+          if (context.retainPageLifecycle?.()) return
           context.window.removeEventListener('pagehide', pageHidden)
           if (!preservePageShow) context.window.removeEventListener('pageshow', pageShown)
         }

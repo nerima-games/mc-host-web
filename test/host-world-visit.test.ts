@@ -8,7 +8,7 @@ import { createHostWorldVisit } from '../apps/web/entrypoints/host-world-visit'
 
 const metadata = { name: 'World', mode: 'survival', difficulty: 'normal' } as const
 
-const makeVisit = (times: ReadonlyArray<number>, port: StorageService = Effect.runSync(makeInMemoryStorage)) => {
+const makeVisit = (times: ReadonlyArray<number>, port: StorageService = Effect.runSync(makeInMemoryStorage), retainPageLifecycle = () => false) => {
   const storage = Context.make(StoragePort, port)
   const remaining = [...times]
   const page = new EventTarget()
@@ -18,6 +18,7 @@ const makeVisit = (times: ReadonlyArray<number>, port: StorageService = Effect.r
     window: { addEventListener: page.addEventListener.bind(page), removeEventListener: page.removeEventListener.bind(page), location: { reload } as unknown as Location },
     sessionId: 'a',
     releaseWorld,
+    retainPageLifecycle,
     now: () => remaining.shift() ?? 0,
   })
   const read = () => Effect.runPromise(Effect.provide(loadWorldIndexEntry(WorldId('a')), storage))
@@ -27,6 +28,14 @@ const makeVisit = (times: ReadonlyArray<number>, port: StorageService = Effect.r
 }
 
 describe('host world visit', () => {
+  it('reloads after a stopped visit is restored from bfcache', async () => {
+    const { visit, emit, reload } = makeVisit([], undefined, () => true)
+    await visit.dispose()
+    emit('pagehide', true)
+    emit('pageshow', true)
+    expect(reload).toHaveBeenCalledOnce()
+  })
+
   it('offers the journal on pagehide while disposal waits for a save', async () => {
     const { visit, emit, releaseWorld } = makeVisit([])
     let finish = (): void => {}

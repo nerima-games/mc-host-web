@@ -468,7 +468,7 @@ const bootGame = async (
     earlyQa = Reflect.get(globalThis, QA_GLOBAL_KEY) as QaDispatchTransport
   }
   const gameShellFocus = startHostSessionDisplay(gameShell, route, hostLoading)
-  const worldVisit = createHostWorldVisit({ window, sessionId, releaseWorld })
+  const worldVisit = createHostWorldVisit({ window, sessionId, releaseWorld, retainPageLifecycle: startup.crashed })
   releaseVisit = worldVisit.dispose
   const canvas = requireCanvas('game-canvas')
   const screenshots = installHostScreenshots(canvas)
@@ -771,6 +771,7 @@ const bootGame = async (
     gpu: gpuFrameTimer,
     quality: adapters.graphicsQuality.preset,
   })
+  Effect.runSync(Scope.addFinalizer(gameplayScope, Effect.sync(disposeDebugOverlay)))
   let debugObservation: DebugTargetObservation | undefined
   const readDebugTarget = () => Effect.gen(function* () {
     const targeted = yield* targetedBlock()
@@ -1030,7 +1031,8 @@ const bootGame = async (
   worldVisit.beforeRelease(saveCoordinator.pagehide)
   worldVisit.drainWith(saveCoordinator.quiesce)
   const worldExportNotice = createWorldExportNotice(document, saveIndicator.root)
-  clearOnSaveStateChange(saveIndicatorContainer, () => worldExportNotice(''))
+  const stopWatchingSaveState = clearOnSaveStateChange(saveIndicatorContainer, () => worldExportNotice(''))
+  Effect.runSync(Scope.addFinalizer(gameplayScope, Effect.sync(stopWatchingSaveState)))
   const exportWorld = createHostWorldExport({
     capture: saveCoordinator.capture,
     sessionId,
@@ -2837,7 +2839,6 @@ const bootGame = async (
     stopPreview: () => { void stopBrowserPreview?.() },
     bootOwnsGameplayScope: gameplayScopeOwner.owned,
     gameplayScope,
-    disposeDebugOverlay,
     disposeQaSurface: qaTeardown.dispose,
     tick,
     requestBackgroundFlush,

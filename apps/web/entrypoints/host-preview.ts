@@ -26,7 +26,6 @@ type HostPreviewContext = {
   readonly stopPreview: () => void
   readonly bootOwnsGameplayScope: MutableState<boolean>
   readonly gameplayScope: Effect.Success<ReturnType<typeof Scope.make>>
-  readonly disposeDebugOverlay: () => void
   readonly disposeQaSurface: () => void
   readonly tick: Effect.Effect<void, unknown>
   readonly requestBackgroundFlush: () => void
@@ -74,7 +73,6 @@ export const startHostPreview = async (context: HostPreviewContext): Promise<{ r
         }))))
       }, 100)
       Effect.runSync(Scope.addFinalizer(context.gameplayScope, Effect.sync(context.disposeQaSurface)))
-      Effect.runSync(Scope.addFinalizer(context.gameplayScope, Effect.sync(context.disposeDebugOverlay)))
       Effect.runSync(Scope.addFinalizer(context.gameplayScope, Effect.sync(() => window.clearInterval(hiddenNetworkPump))))
       surface.onCleanup(async () => {
         // Preview cleanup runs after the active frame and runtime have stopped.

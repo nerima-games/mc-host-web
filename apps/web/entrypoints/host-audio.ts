@@ -134,4 +134,3 @@ export const updateHostMusic = (
     presentHostMusic(document.body, result)
     return result
   })
-
