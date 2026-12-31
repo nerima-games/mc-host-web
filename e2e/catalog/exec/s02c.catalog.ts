@@ -281,7 +281,7 @@ test.describe('t3/X-13 block light', () => {
   })
 
   test('t3/X-13 distance 0 of an opaque cube or a fluid', { tag: '@catalog:t3/X-13' }, () => {
-    test.skip(true, 'not checked: beside an opaque cube or a fluid the mesh has no face toward the source, so nothing shows the light at distance 0')
+    test.skip(true, 'not checked: beside an opaque cube or a fluid the mesh has no face toward the source; world.debug needs a read-only block-light operation taking a dimension and cell and returning the 0..15 level or an explicit unloaded result')
   })
 
   for (const { block, level, hidesNeighbourFace } of EMITTERS) {

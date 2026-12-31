@@ -50,5 +50,5 @@ for (const item of ITEM_TYPES) {
 
 // A skipped test keeps a case with no failing item at not-run: what is left has no judge yet.
 test('t2/G-02 not covered', { tag }, () => {
-  test.skip(true, 'not checked: how each item is obtained, that the icon is the right picture, that the stack limit is enforced, what a right click does, dropping and picking up, moving into a chest, multiplayer sync')
+  test.skip(true, 'not checked: how each item is obtained, that the icon is the right picture, that the stack limit is enforced, what a right click does, dropping from the hotbar and picking up, multiplayer sync')
 })

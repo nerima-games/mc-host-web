@@ -217,7 +217,7 @@ test('D-02 jump height and sprint jump distance', { tag: ['@catalog:t1/D-02'] },
 const across = (top: number, block: BlockType = 'stone'): Placed[] => box([2, 14], [GROUND, top], [4, 10], block)
 const FACE_Z = 11
 
-test('D-03 one block is climbed by jumping, two are not, and a slab is stepped over', { tag: ['@catalog:t1/D-03'] }, async ({ page }) => {
+test('D-03 one block is climbed by jumping, two are not, and a slab is stepped over', { tag: ['@catalog:t1/D-03', '@catalog:t3/X-12'] }, async ({ page }) => {
   await openGrounded(page, { blocks: [...RUNWAY, ...across(GROUND)] })
   await down(page, 'KeyW')
   const blocked = (await advance(page, 2)).pose.feetPosition
@@ -281,7 +281,7 @@ test('D-04 an inner corner holds the body and lets it leave', { tag: ['@catalog:
   expect(Math.hypot(left.x - held.x, left.z - held.z), 'the corner lets go').toBeGreaterThan(2)
 })
 
-test('D-04 a ceiling stops a jump, and a passage one block wide is walked through', { tag: ['@catalog:t1/D-04'] }, async ({ page }) => {
+test('D-04 a ceiling stops a jump, and a passage one block wide is walked through', { tag: ['@catalog:t1/D-04', '@catalog:t3/X-12'] }, async ({ page }) => {
   const passage = [
     ...box([7, 7], [GROUND, GROUND + 1], [2, 9], 'stone'),
     ...box([9, 9], [GROUND, GROUND + 1], [2, 9], 'stone'),

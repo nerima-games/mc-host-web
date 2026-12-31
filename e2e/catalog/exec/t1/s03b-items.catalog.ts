@@ -127,7 +127,7 @@ const expectFallAndRest = (samples: ReadonlyArray<Sample>, what: string): void =
   expect(Math.abs(rest.at(-1)!.y - GROUND), `${what} lies on the floor`).toBeLessThan(0.3)
 }
 
-test('F-04 a thrown item falls and lies on the floor', { tag: ['@catalog:t1/F-04'] }, async ({ page }) => {
+test('F-04 a thrown item falls and lies on the floor', { tag: ['@catalog:t1/F-04', '@catalog:t2/G-02'] }, async ({ page }) => {
   await open(page, { slots: [{ item: 'cobblestone', count: 1 }] })
   await ensurePointerLock(page)
   const recording = record(page, 4)
