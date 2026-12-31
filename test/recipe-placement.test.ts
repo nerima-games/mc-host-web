@@ -87,8 +87,14 @@ describe('recipe placement planning', () => {
     const initial = emptyPlayerStorage()
     const storage = { ...initial, inventory: { slots: initial.inventory.slots.map((_, index) => stack(index === 0 ? 'oak_log' : index < 3 ? 'dirt' : 'cobblestone', index === 1 || index === 2 ? 32 : 64).stack) } }
     const before = structuredClone(storage)
-    const result = planRecipePlacement(recipe, 2, storage, new Map([['equipment:head', 'Named helmet']]), [stack('iron_pickaxe', 1)])
-    expect(result?.storage.inventory.slots.some((item) => item?.item === 'iron_pickaxe')).toBe(true)
+    const enchanted = withEnchantments(stack('iron_sword', 1).stack, [{ id: 'sharpness', level: EnchantmentLevel(1) }])
+    const old: HeldItem = { name: 'Named sword', stack: { ...enchanted, durability: { current: 3, max: 250 } } }
+    const result = planRecipePlacement(recipe, 2, storage, new Map([['equipment:head', 'Named helmet']]), [old])
+    const swordIndex = result?.storage.inventory.slots.findIndex((item) => item?.item === 'iron_sword') ?? -1
+    expect(swordIndex).toBeGreaterThanOrEqual(0)
+    expect(result?.storage.inventory.slots[swordIndex]?.components).toEqual(enchanted.components)
+    expect(result?.storage.inventoryDurability[swordIndex]).toEqual(old.stack.durability)
+    expect(result?.names.get(String(swordIndex))).toBe('Named sword')
     expect(result?.storage.inventory.slots.filter((item) => item?.item === 'dirt').reduce((sum, item) => sum + (item?.count ?? 0), 0)).toBe(64)
     expect(result?.names.get('equipment:head')).toBe('Named helmet')
     expect(result?.inputs[0]?.stack.item).toBe('oak_log')
