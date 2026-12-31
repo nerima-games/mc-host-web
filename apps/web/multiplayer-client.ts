@@ -1749,7 +1749,9 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
       if (action._tag !== 'open' && (insert || (action._tag === 'collect' && opening))
         && (!clientContext.state.multiplayerHandshakeComplete || pendingBrewingCommand !== null || pendingDrinkCommand !== null)) {
         if (deferredBrewingOperation !== null) {
-          showBrewingStatus('Cannot insert item: another insert is waiting')
+          showBrewingStatus(deferredBrewingOperation.kind === 'insert'
+            ? 'Cannot insert item: another insert is waiting'
+            : 'Cannot use brewing stand: another operation is waiting')
           return false
         }
         deferredBrewingOperation = action._tag === 'collect'

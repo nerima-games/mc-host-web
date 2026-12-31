@@ -1,7 +1,7 @@
 ------------------------- MODULE BrewingPending -------------------------
 EXTENDS Naturals, TLC
 
-CONSTANTS Actions, MaxRetries
+CONSTANTS Actions, MaxRetries, Defect
 VARIABLES phase, held, sent, cancelled, retries
 vars == <<phase, held, sent, cancelled, retries>>
 
@@ -14,7 +14,8 @@ Queue(a) == /\ phase = "opening" /\ held = "none" /\ a \in Actions
 IgnoreLater == /\ phase = "opening" /\ held # "none"
                /\ UNCHANGED vars
 Cancel == /\ phase = "opening"
-          /\ phase' = "closed" /\ held' = "none" /\ cancelled' = TRUE
+          /\ phase' = (IF Defect THEN phase ELSE "closed")
+          /\ held' = (IF Defect THEN held ELSE "none") /\ cancelled' = TRUE
           /\ UNCHANGED <<sent, retries>>
 Retry == /\ phase = "opening" /\ retries < MaxRetries
          /\ retries' = retries + 1
