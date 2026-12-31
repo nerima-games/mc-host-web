@@ -3,11 +3,14 @@ import { BLOCK_TYPES, BlockId, blockIdOf, blockTypeOfId, lightEmissionOfBlockId,
 import { Option, Result } from 'effect'
 import { createServer, type ViteDevServer } from 'vite'
 
+import type { ChunkObservation } from '../../../apps/web/qa-world-observation'
 import { E2E_DEBUG_BASE_URL, E2E_DEBUG_PORT } from '../../../playwright.config'
 import { autopilotObservation } from '../../drivers/exec/observation.ts'
+import { observe } from '../../drivers/observe'
 import { lockPointer, lookAt } from '../../drivers/input'
 import { callQa } from '../../helpers/qa'
 import { autoStartSessions } from '../../helpers/session'
+import { cellsOf } from '../../helpers/world-columns'
 import { test } from '../cases/measured.ts'
 import { openSave, type CatalogScene } from './sky-scene'
 import { X12_EXPECTED } from './x12-expected'
@@ -43,13 +46,17 @@ const STATES: Partial<Record<BlockType, import('@nerima-games/mc-kernel').BlockS
   brewing_stand: { has_bottle_0: false, has_bottle_1: false, has_bottle_2: false },
 }
 
-/** Stone under every listed cell, the block under test, and a floor far below that stops a fall. */
 const scene = (block: BlockType, target: Cell, stone: ReadonlyArray<Cell>, feet: Cell): CatalogScene => {
   const catchFloor: Cell[] = []
   for (let x = 4; x <= 12; x += 1) for (let z = 3; z <= 13; z += 1) catchFloor.push([x, 195, z])
+  const support: Cell = [target[0], target[1] - 1, target[2]]
+  const floorStone = block === 'lily_pad'
+    ? stone.filter(([x, y, z]) => x !== support[0] || y !== support[1] || z !== support[2])
+    : stone
   return {
     blocks: [
-      ...[...catchFloor, ...stone].map(([x, y, z]) => [x, y, z, idOf('stone')] as const),
+      ...[...catchFloor, ...floorStone].map(([x, y, z]) => [x, y, z, idOf('stone')] as const),
+      ...(block === 'lily_pad' ? [[...support, idOf('water')] as const] : []),
       [target[0], target[1], target[2], idOf(block), STATES[block]],
     ],
     feetPosition: { x: feet[0], y: feet[1], z: feet[2] },
@@ -98,6 +105,13 @@ const expectPlaced = async (page: Page, block: BlockType, [x, y, z]: Cell): Prom
   expect(found?.block, `${block} is in the world`).toBe(idOf(block))
 }
 
+const expectCell = async (page: Page, block: BlockType, [x, y, z]: Cell): Promise<void> => {
+  const { columns } = await observe<ChunkObservation>(page, 'world.chunks')
+  const column = columns.find((candidate) => candidate.x === x && candidate.z === z)
+  expect(column, 'the target column is loaded').toBeDefined()
+  expect(cellsOf(column!)[y] ?? 'air', `${block} is in the world`).toBe(block)
+}
+
 for (const block of BLOCK_TYPES.filter((name): name is Exclude<BlockType, 'air'> => name !== 'air')) {
   const tag = '@catalog:t3/X-12'
 
@@ -105,6 +119,7 @@ for (const block of BLOCK_TYPES.filter((name): name is Exclude<BlockType, 'air'>
     const target: Cell = [8, FLOOR_Y + 1, 6]
     await open(page, scene(block, target, floor(), [8.5, FLOOR_Y + 1, 8.5]))
     await expectPlaced(page, block, target)
+    if (block === 'lily_pad') await expectPlaced(page, 'water', [target[0], target[1] - 1, target[2]])
     const first = await hold(page, ['KeyW'], 30)
     if (block === 'water' || block === 'lava' || block === 'cobweb') expect(rest(first).z, 'gets into the cell within 30 ticks').toBeLessThan(target[2] + 1)
     if (block === 'cobweb') expect(rest(first).z, 'is held back').toBeGreaterThan(target[2] - 1)
@@ -172,7 +187,10 @@ for (const block of BLOCK_TYPES.filter((name): name is Exclude<BlockType, 'air'>
     test.skip(block === 'cobweb', 'not checked: how high a slowed jump into a web should reach')
     const target: Cell = [8, FLOOR_Y + 3, 8]
     await open(page, scene(block, target, floor(), [8.5, FLOOR_Y + 1, 8.5]))
-    await expectPlaced(page, block, target)
+    if (block === 'lily_pad') {
+      await expectCell(page, block, target)
+      await expectCell(page, 'water', [target[0], target[1] - 1, target[2]])
+    } else await expectPlaced(page, block, target)
     const samples = await hold(page, ['Space'], 40)
     const highest = Math.max(...samples.map((sample) => sample.pose.feetPosition.y))
     const jump = X12_EXPECTED[block][5]

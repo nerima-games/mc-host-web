@@ -30,7 +30,7 @@ export const X12_EXPECTED: Readonly<Record<Exclude<BlockType, 'air'>, Expected>>
   tall_grass: ['pass', 0, 0.00, 0.00, -0.30, 1.25],
   fern: ['pass', 0, 0.00, 0.00, -0.30, 1.25],
   sugar_cane: ['pass', 0, 0.00, 0.00, -0.30, 1.25],
-  lily_pad: ['step', 0.0938, 0.0938, 0.00, -0.30, 0.20],
+  lily_pad: ['step', 0.0938, 0.0938, 0.0938, -0.2375, 0.20],
   kelp: ['pass', 0, 0.00, 0.00, -0.30, 1.25],
   seagrass: ['pass', 0, 0.00, 0.00, -0.30, 1.25],
   rail: ['pass', 0, 0.00, 0.00, -0.30, 1.25],

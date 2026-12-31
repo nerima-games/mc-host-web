@@ -102,18 +102,25 @@ const whereabouts = ({ pose, entities }: Snapshot): string => {
  * Returns the page to a state that accepts game input: alive, no screen, pointer
  * locked. Reports whether the player had to respawn.
  */
-const resume = async (page: Page): Promise<boolean> => {
+export const resume = async (page: Page): Promise<boolean> => {
   const respawn = page.getByRole('button', { name: 'リスポーン' })
-  const died = await respawn.isVisible()
-  if (died) await respawn.click()
+  let died = false
   for (let attempt = 0; attempt < 5; attempt += 1) {
+    if (await respawn.isVisible()) {
+      died = true
+      await respawn.click()
+    }
+    if ((await observe<Snapshot>(page, 'gameplay.snapshot')).dead || await respawn.isVisible()) {
+      await page.waitForTimeout(1_000)
+      continue
+    }
     if (await page.evaluate(() => document.pointerLockElement !== null)) return died
     try {
       // While paused the canvas is inert and only the menu's own button resumes.
       const unpause = page.locator('[data-pause-action="resume"]')
       await ((await unpause.isVisible()) ? unpause : page.locator('#game-canvas')).click({ timeout: 2_000 })
       await page.waitForFunction(() => document.pointerLockElement !== null, undefined, { timeout: 2_000 })
-      return died
+      if (!(await observe<Snapshot>(page, 'gameplay.snapshot')).dead && !(await respawn.isVisible())) return died
     } catch {
       await page.keyboard.press('Escape')
       // The browser refuses a new pointer lock shortly after one was released.
@@ -267,9 +274,6 @@ test('R-02 random play keeps the per-frame and item invariants', { tag: '@catalo
   page.on('console', (message) => {
     if (message.type() === 'error') violations.push(`console error: ${message.text()}`)
   })
-  await page.addInitScript(installMonitor)
-  await startGameSession(page, `s16-${String(SEED)}`)
-
   let frames = 0
   let samples = 0
   let drawnFrames = 0
@@ -302,6 +306,7 @@ test('R-02 random play keeps the per-frame and item invariants', { tag: '@catalo
   let totalPending = 0
   let totalFailed = 0
   const totalMissed = { booting: 0, reading: 0, repeated: 0 }
+  let currentDocumentIncluded: boolean | 'unknown' = false
   let heldReloads = 0
   let emptyReloads = 0
   let uneditedReloads = 0
@@ -340,7 +345,9 @@ test('R-02 random play keeps the per-frame and item invariants', { tag: '@catalo
     totalMissed.booting += missed.booting
     totalMissed.reading += missed.reading
     totalMissed.repeated += missed.repeated
+    currentDocumentIncluded = 'unknown'
     await page.reload()
+    currentDocumentIncluded = false
     await waitForWorld(page)
     const first = await page.evaluate(() => (window as MonitorWindow).__s16?.first)
     if (first === undefined) throw new Error('the frame monitor took no sample of the loaded game')
@@ -368,22 +375,24 @@ test('R-02 random play keeps the per-frame and item invariants', { tag: '@catalo
     return (await resume(page)) ? observe<Snapshot>(page, "gameplay.snapshot") : restored
   }
 
-  const next = random(SEED)
-  await waitForWorld(page)
-  await resume(page)
-  generated = await columnsOf(page)
-  // Where nothing can be gathered, the play still runs and can fail; it cannot pass.
-  doing = 'gathering'
-  canGather = await gather(page, gatherBudget)
-  const endsAt = Date.now() + DURATION_MS
-  let reloadAt = Date.now() + RELOAD_EVERY_MS
   let step = 0
-  let previous = await observe<Snapshot>(page, 'gameplay.snapshot')
-  // The gathering above can still deliver drops during the first operation.
-  let minedSinceCheck = true
-  let consumedSinceCheck = 1
   // A stuck run must not discard what it had already found.
   const play = async (): Promise<void> => {
+    await page.addInitScript(installMonitor)
+    await startGameSession(page, `s16-${String(SEED)}`)
+    const next = random(SEED)
+    await waitForWorld(page)
+    await resume(page)
+    generated = await columnsOf(page)
+    // Where nothing can be gathered, the play still runs and can fail; it cannot pass.
+    doing = 'gathering'
+    canGather = await gather(page, gatherBudget)
+    const endsAt = Date.now() + DURATION_MS
+    let reloadAt = Date.now() + RELOAD_EVERY_MS
+    let previous = await observe<Snapshot>(page, 'gameplay.snapshot')
+    // The gathering above can still deliver drops during the first operation.
+    let minedSinceCheck = true
+    let consumedSinceCheck = 1
     while (Date.now() < endsAt) {
       const operation = OPERATIONS[Math.floor(next() * OPERATIONS.length)]!
       step += 1
@@ -416,11 +425,19 @@ test('R-02 random play keeps the per-frame and item invariants', { tag: '@catalo
   }
   await play().catch((cause: unknown) => {
     throw new Error(`${doing} stopped the run after these violations:\n${violations.join('\n')}`, { cause })
-  })
-
-  await testInfo.attach('s16-run', {
-    contentType: 'application/json',
-    body: JSON.stringify({ seed: SEED, durationMs: DURATION_MS, steps: step, operationsRun, frames: totalFrames, samples: totalSamples, drawnFrames: totalDrawnFrames, skippedFrames: totalSkippedFrames, pausedFrames: totalPausedFrames, pending: totalPending, failed: totalFailed, missed: totalMissed, initialInventories, violations }),
+  }).finally(async () => {
+    const currentDocument = await page.evaluate(() => {
+      const monitor = (window as MonitorWindow).__s16
+      return monitor === undefined ? null : {
+        frames: monitor.frames, samples: monitor.samples, drawnFrames: monitor.drawnFrames,
+        skippedFrames: monitor.skippedFrames, pausedFrames: monitor.pausedFrames, pending: monitor.pending,
+        failed: monitor.failed, missed: monitor.missed, violations: monitor.violations,
+      }
+    }).catch((error: unknown) => ({ unavailable: String(error) }))
+    await testInfo.attach('s16-run', {
+      contentType: 'application/json',
+      body: JSON.stringify({ seed: SEED, durationMs: DURATION_MS, steps: step, operationsRun, frames: totalFrames, samples: totalSamples, drawnFrames: totalDrawnFrames, skippedFrames: totalSkippedFrames, pausedFrames: totalPausedFrames, pending: totalPending, failed: totalFailed, missed: totalMissed, currentDocument, currentDocumentIncluded, initialInventories, violations }),
+    })
   })
   expect(totalSamples, 'the frame monitor took no sample').toBeGreaterThan(0)
   expect(violations.length, violations.slice(0, 20).join('\n')).toBe(0)
