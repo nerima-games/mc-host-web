@@ -31,6 +31,9 @@ const failSaveByMoving = async (page: Page): Promise<void> => {
 // indicator still offers the world as one .zip file, written from memory. The
 // notice describes that export only until the save state changes.
 test('a failed save lets the player export the world as a zip, and the notice clears on the next save state change', async ({ page }, testInfo) => {
+  page.on('console', (message) => {
+    if (message.text().startsWith('[save-retry]')) console.info(message.text())
+  })
   const fixture = await openFixture(page, 'F03')
   await lockPointer(page)
   await refuseSaves(page)
@@ -61,7 +64,11 @@ test('a failed save lets the player export the world as a zip, and the notice cl
   await page.evaluate(() => {
     const events: Array<{ readonly at: number; readonly event: string }> = []
     Reflect.set(window, '__saveRetryEvents', events)
-    const record = (event: string): void => { events.push({ at: performance.now(), event }) }
+    const record = (event: string): void => {
+      const entry = { at: performance.now(), event }
+      events.push(entry)
+      console.info('[save-retry]', JSON.stringify(entry))
+    }
     const transaction = IDBDatabase.prototype.transaction
     Reflect.set(IDBDatabase.prototype, 'transaction', function (this: IDBDatabase, ...args: Parameters<IDBDatabase['transaction']>) {
       const result = Reflect.apply(transaction, this, args) as IDBTransaction
