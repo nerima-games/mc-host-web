@@ -43,13 +43,17 @@ const STATES: Partial<Record<BlockType, import('@nerima-games/mc-kernel').BlockS
   brewing_stand: { has_bottle_0: false, has_bottle_1: false, has_bottle_2: false },
 }
 
-/** Stone under every listed cell, the block under test, and a floor far below that stops a fall. */
 const scene = (block: BlockType, target: Cell, stone: ReadonlyArray<Cell>, feet: Cell): CatalogScene => {
   const catchFloor: Cell[] = []
   for (let x = 4; x <= 12; x += 1) for (let z = 3; z <= 13; z += 1) catchFloor.push([x, 195, z])
+  const support: Cell = [target[0], target[1] - 1, target[2]]
+  const floorStone = block === 'lily_pad'
+    ? stone.filter(([x, y, z]) => x !== support[0] || y !== support[1] || z !== support[2])
+    : stone
   return {
     blocks: [
-      ...[...catchFloor, ...stone].map(([x, y, z]) => [x, y, z, idOf('stone')] as const),
+      ...[...catchFloor, ...floorStone].map(([x, y, z]) => [x, y, z, idOf('stone')] as const),
+      ...(block === 'lily_pad' ? [[...support, idOf('water')] as const] : []),
       [target[0], target[1], target[2], idOf(block), STATES[block]],
     ],
     feetPosition: { x: feet[0], y: feet[1], z: feet[2] },
@@ -105,6 +109,7 @@ for (const block of BLOCK_TYPES.filter((name): name is Exclude<BlockType, 'air'>
     const target: Cell = [8, FLOOR_Y + 1, 6]
     await open(page, scene(block, target, floor(), [8.5, FLOOR_Y + 1, 8.5]))
     await expectPlaced(page, block, target)
+    if (block === 'lily_pad') await expectPlaced(page, 'water', [target[0], target[1] - 1, target[2]])
     const first = await hold(page, ['KeyW'], 30)
     if (block === 'water' || block === 'lava' || block === 'cobweb') expect(rest(first).z, 'gets into the cell within 30 ticks').toBeLessThan(target[2] + 1)
     if (block === 'cobweb') expect(rest(first).z, 'is held back').toBeGreaterThan(target[2] - 1)
