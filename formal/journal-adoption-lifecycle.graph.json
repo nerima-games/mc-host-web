@@ -1,0 +1,8499 @@
+{
+  "initial": [
+    125
+  ],
+  "nodes": [
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "done",
+      "attemptCheckpoint": false,
+      "attemptJournal": "adopted",
+      "attemptLive": "absent",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "journal",
+      "locked": "adopt",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "done",
+      "attemptCheckpoint": false,
+      "attemptJournal": "adopted",
+      "attemptLive": "index-absent",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "journal",
+      "locked": "adopt",
+      "newerWritten": false,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "done",
+      "attemptCheckpoint": false,
+      "attemptJournal": "adopted",
+      "attemptLive": "index-absent",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "journal",
+      "locked": "adopt",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "done",
+      "attemptCheckpoint": false,
+      "attemptJournal": "done",
+      "attemptLive": "absent",
+      "checkpoint": false,
+      "deleted": true,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "absent",
+      "locked": "delete",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "done",
+      "attemptCheckpoint": false,
+      "attemptJournal": "done",
+      "attemptLive": "absent",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "journal",
+      "locked": "delete",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "done",
+      "attemptCheckpoint": false,
+      "attemptJournal": "done",
+      "attemptLive": "absent",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "journal",
+      "locked": "free",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "done",
+      "attemptCheckpoint": false,
+      "attemptJournal": "done",
+      "attemptLive": "index-absent",
+      "checkpoint": false,
+      "deleted": true,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "absent",
+      "locked": "delete",
+      "newerWritten": false,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "done",
+      "attemptCheckpoint": false,
+      "attemptJournal": "done",
+      "attemptLive": "index-absent",
+      "checkpoint": false,
+      "deleted": true,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "absent",
+      "locked": "delete",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "done",
+      "attemptCheckpoint": false,
+      "attemptJournal": "done",
+      "attemptLive": "index-absent",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "journal",
+      "locked": "delete",
+      "newerWritten": false,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "done",
+      "attemptCheckpoint": false,
+      "attemptJournal": "done",
+      "attemptLive": "index-absent",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "journal",
+      "locked": "delete",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "done",
+      "attemptCheckpoint": false,
+      "attemptJournal": "done",
+      "attemptLive": "index-absent",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "journal",
+      "locked": "free",
+      "newerWritten": false,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "done",
+      "attemptCheckpoint": false,
+      "attemptJournal": "done",
+      "attemptLive": "index-absent",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "journal",
+      "locked": "free",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "done",
+      "attemptCheckpoint": false,
+      "attemptJournal": "holding",
+      "attemptLive": "index-absent",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "journal",
+      "locked": "adopt",
+      "newerWritten": false,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "done",
+      "attemptCheckpoint": false,
+      "attemptJournal": "holding",
+      "attemptLive": "index-absent",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "valid",
+      "live": "journal",
+      "locked": "adopt",
+      "newerWritten": false,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "done",
+      "attemptCheckpoint": false,
+      "attemptJournal": "skipped",
+      "attemptLive": "index-absent",
+      "checkpoint": false,
+      "deleted": true,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "absent",
+      "locked": "delete",
+      "newerWritten": false,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "done",
+      "attemptCheckpoint": false,
+      "attemptJournal": "skipped",
+      "attemptLive": "index-absent",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "journal",
+      "locked": "delete",
+      "newerWritten": false,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "done",
+      "attemptCheckpoint": false,
+      "attemptJournal": "skipped",
+      "attemptLive": "index-absent",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "journal",
+      "locked": "free",
+      "newerWritten": false,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "done",
+      "attemptCheckpoint": false,
+      "attemptJournal": "skipped",
+      "attemptLive": "index-absent",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "journal",
+      "locked": "old",
+      "newerWritten": false,
+      "outcome": "active"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "done",
+      "attemptCheckpoint": false,
+      "attemptJournal": "skipped",
+      "attemptLive": "index-absent",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "journal",
+      "locked": "old",
+      "newerWritten": false,
+      "outcome": "releasing"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "done",
+      "attemptCheckpoint": false,
+      "attemptJournal": "skipped",
+      "attemptLive": "index-absent",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "valid",
+      "live": "journal",
+      "locked": "delete",
+      "newerWritten": false,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "done",
+      "attemptCheckpoint": false,
+      "attemptJournal": "skipped",
+      "attemptLive": "index-absent",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "valid",
+      "live": "journal",
+      "locked": "free",
+      "newerWritten": false,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "done",
+      "attemptCheckpoint": false,
+      "attemptJournal": "skipped",
+      "attemptLive": "index-absent",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "valid",
+      "live": "journal",
+      "locked": "old",
+      "newerWritten": false,
+      "outcome": "active"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "done",
+      "attemptCheckpoint": false,
+      "attemptJournal": "skipped",
+      "attemptLive": "index-absent",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "valid",
+      "live": "journal",
+      "locked": "old",
+      "newerWritten": false,
+      "outcome": "releasing"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "done",
+      "attemptCheckpoint": false,
+      "attemptJournal": "waiting",
+      "attemptLive": "index-absent",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "journal",
+      "locked": "free",
+      "newerWritten": false,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "done",
+      "attemptCheckpoint": false,
+      "attemptJournal": "waiting",
+      "attemptLive": "index-absent",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "journal",
+      "locked": "old",
+      "newerWritten": false,
+      "outcome": "active"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "done",
+      "attemptCheckpoint": false,
+      "attemptJournal": "waiting",
+      "attemptLive": "index-absent",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "journal",
+      "locked": "old",
+      "newerWritten": false,
+      "outcome": "releasing"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "done",
+      "attemptCheckpoint": false,
+      "attemptJournal": "waiting",
+      "attemptLive": "index-absent",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "valid",
+      "live": "journal",
+      "locked": "free",
+      "newerWritten": false,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "done",
+      "attemptCheckpoint": false,
+      "attemptJournal": "waiting",
+      "attemptLive": "index-absent",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "valid",
+      "live": "journal",
+      "locked": "old",
+      "newerWritten": false,
+      "outcome": "active"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "done",
+      "attemptCheckpoint": false,
+      "attemptJournal": "waiting",
+      "attemptLive": "index-absent",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "valid",
+      "live": "journal",
+      "locked": "old",
+      "newerWritten": false,
+      "outcome": "releasing"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "done",
+      "attemptCheckpoint": true,
+      "attemptJournal": "adopted",
+      "attemptLive": "absent",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "journal",
+      "locked": "adopt",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "done",
+      "attemptCheckpoint": true,
+      "attemptJournal": "adopted",
+      "attemptLive": "index-absent",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "journal",
+      "locked": "adopt",
+      "newerWritten": false,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "done",
+      "attemptCheckpoint": true,
+      "attemptJournal": "adopted",
+      "attemptLive": "index-absent",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "journal",
+      "locked": "adopt",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "done",
+      "attemptCheckpoint": true,
+      "attemptJournal": "done",
+      "attemptLive": "absent",
+      "checkpoint": false,
+      "deleted": true,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "absent",
+      "locked": "delete",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "done",
+      "attemptCheckpoint": true,
+      "attemptJournal": "done",
+      "attemptLive": "absent",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "journal",
+      "locked": "delete",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "done",
+      "attemptCheckpoint": true,
+      "attemptJournal": "done",
+      "attemptLive": "absent",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "journal",
+      "locked": "free",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "done",
+      "attemptCheckpoint": true,
+      "attemptJournal": "done",
+      "attemptLive": "absent",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "journal",
+      "locked": "other",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "done",
+      "attemptCheckpoint": true,
+      "attemptJournal": "done",
+      "attemptLive": "index-absent",
+      "checkpoint": false,
+      "deleted": true,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "absent",
+      "locked": "delete",
+      "newerWritten": false,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "done",
+      "attemptCheckpoint": true,
+      "attemptJournal": "done",
+      "attemptLive": "index-absent",
+      "checkpoint": false,
+      "deleted": true,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "absent",
+      "locked": "delete",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "done",
+      "attemptCheckpoint": true,
+      "attemptJournal": "done",
+      "attemptLive": "index-absent",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "journal",
+      "locked": "delete",
+      "newerWritten": false,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "done",
+      "attemptCheckpoint": true,
+      "attemptJournal": "done",
+      "attemptLive": "index-absent",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "journal",
+      "locked": "delete",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "done",
+      "attemptCheckpoint": true,
+      "attemptJournal": "done",
+      "attemptLive": "index-absent",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "journal",
+      "locked": "free",
+      "newerWritten": false,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "done",
+      "attemptCheckpoint": true,
+      "attemptJournal": "done",
+      "attemptLive": "index-absent",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "journal",
+      "locked": "free",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "done",
+      "attemptCheckpoint": true,
+      "attemptJournal": "done",
+      "attemptLive": "index-absent",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "journal",
+      "locked": "other",
+      "newerWritten": false,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "done",
+      "attemptCheckpoint": true,
+      "attemptJournal": "done",
+      "attemptLive": "index-absent",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "journal",
+      "locked": "other",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "done",
+      "attemptCheckpoint": true,
+      "attemptJournal": "holding",
+      "attemptLive": "index-absent",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "journal",
+      "locked": "adopt",
+      "newerWritten": false,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "done",
+      "attemptCheckpoint": true,
+      "attemptJournal": "holding",
+      "attemptLive": "index-absent",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "valid",
+      "live": "journal",
+      "locked": "adopt",
+      "newerWritten": false,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "done",
+      "attemptCheckpoint": true,
+      "attemptJournal": "skipped",
+      "attemptLive": "index-absent",
+      "checkpoint": false,
+      "deleted": true,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "absent",
+      "locked": "delete",
+      "newerWritten": false,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "done",
+      "attemptCheckpoint": true,
+      "attemptJournal": "skipped",
+      "attemptLive": "index-absent",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "journal",
+      "locked": "delete",
+      "newerWritten": false,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "done",
+      "attemptCheckpoint": true,
+      "attemptJournal": "skipped",
+      "attemptLive": "index-absent",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "journal",
+      "locked": "free",
+      "newerWritten": false,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "done",
+      "attemptCheckpoint": true,
+      "attemptJournal": "skipped",
+      "attemptLive": "index-absent",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "journal",
+      "locked": "other",
+      "newerWritten": false,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "done",
+      "attemptCheckpoint": true,
+      "attemptJournal": "skipped",
+      "attemptLive": "index-absent",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "valid",
+      "live": "journal",
+      "locked": "delete",
+      "newerWritten": false,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "done",
+      "attemptCheckpoint": true,
+      "attemptJournal": "skipped",
+      "attemptLive": "index-absent",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "valid",
+      "live": "journal",
+      "locked": "free",
+      "newerWritten": false,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "done",
+      "attemptCheckpoint": true,
+      "attemptJournal": "skipped",
+      "attemptLive": "index-absent",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "valid",
+      "live": "journal",
+      "locked": "other",
+      "newerWritten": false,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "done",
+      "attemptCheckpoint": true,
+      "attemptJournal": "waiting",
+      "attemptLive": "index-absent",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "journal",
+      "locked": "free",
+      "newerWritten": false,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "done",
+      "attemptCheckpoint": true,
+      "attemptJournal": "waiting",
+      "attemptLive": "index-absent",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "journal",
+      "locked": "other",
+      "newerWritten": false,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "done",
+      "attemptCheckpoint": true,
+      "attemptJournal": "waiting",
+      "attemptLive": "index-absent",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "valid",
+      "live": "journal",
+      "locked": "free",
+      "newerWritten": false,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "done",
+      "attemptCheckpoint": true,
+      "attemptJournal": "waiting",
+      "attemptLive": "index-absent",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "valid",
+      "live": "journal",
+      "locked": "other",
+      "newerWritten": false,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "failed",
+      "attemptCheckpoint": false,
+      "attemptJournal": "adopted",
+      "attemptLive": "absent",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "journal",
+      "locked": "adopt",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "failed",
+      "attemptCheckpoint": false,
+      "attemptJournal": "adopted",
+      "attemptLive": "index-absent",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "journal",
+      "locked": "adopt",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "failed",
+      "attemptCheckpoint": false,
+      "attemptJournal": "adopted",
+      "attemptLive": "journal",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "journal",
+      "locked": "adopt",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "failed",
+      "attemptCheckpoint": false,
+      "attemptJournal": "done",
+      "attemptLive": "absent",
+      "checkpoint": false,
+      "deleted": true,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "absent",
+      "locked": "delete",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "failed",
+      "attemptCheckpoint": false,
+      "attemptJournal": "done",
+      "attemptLive": "absent",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "journal",
+      "locked": "delete",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "failed",
+      "attemptCheckpoint": false,
+      "attemptJournal": "done",
+      "attemptLive": "absent",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "journal",
+      "locked": "free",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "failed",
+      "attemptCheckpoint": false,
+      "attemptJournal": "done",
+      "attemptLive": "index-absent",
+      "checkpoint": false,
+      "deleted": true,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "absent",
+      "locked": "delete",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "failed",
+      "attemptCheckpoint": false,
+      "attemptJournal": "done",
+      "attemptLive": "index-absent",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "journal",
+      "locked": "delete",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "failed",
+      "attemptCheckpoint": false,
+      "attemptJournal": "done",
+      "attemptLive": "index-absent",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "journal",
+      "locked": "free",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "failed",
+      "attemptCheckpoint": false,
+      "attemptJournal": "done",
+      "attemptLive": "journal",
+      "checkpoint": false,
+      "deleted": true,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "absent",
+      "locked": "delete",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "failed",
+      "attemptCheckpoint": false,
+      "attemptJournal": "done",
+      "attemptLive": "journal",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "journal",
+      "locked": "delete",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "failed",
+      "attemptCheckpoint": false,
+      "attemptJournal": "done",
+      "attemptLive": "journal",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "journal",
+      "locked": "free",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "failed",
+      "attemptCheckpoint": false,
+      "attemptJournal": "holding",
+      "attemptLive": "absent",
+      "checkpoint": false,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "valid",
+      "live": "absent",
+      "locked": "adopt",
+      "newerWritten": false,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "failed",
+      "attemptCheckpoint": false,
+      "attemptJournal": "holding",
+      "attemptLive": "index-absent",
+      "checkpoint": false,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "valid",
+      "live": "journal",
+      "locked": "adopt",
+      "newerWritten": false,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "failed",
+      "attemptCheckpoint": false,
+      "attemptJournal": "skipped",
+      "attemptLive": "absent",
+      "checkpoint": false,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "valid",
+      "live": "absent",
+      "locked": "free",
+      "newerWritten": false,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "failed",
+      "attemptCheckpoint": false,
+      "attemptJournal": "skipped",
+      "attemptLive": "absent",
+      "checkpoint": false,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "valid",
+      "live": "absent",
+      "locked": "old",
+      "newerWritten": false,
+      "outcome": "active"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "failed",
+      "attemptCheckpoint": false,
+      "attemptJournal": "skipped",
+      "attemptLive": "absent",
+      "checkpoint": false,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "valid",
+      "live": "absent",
+      "locked": "old",
+      "newerWritten": false,
+      "outcome": "releasing"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "failed",
+      "attemptCheckpoint": false,
+      "attemptJournal": "skipped",
+      "attemptLive": "index-absent",
+      "checkpoint": false,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "valid",
+      "live": "journal",
+      "locked": "delete",
+      "newerWritten": false,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "failed",
+      "attemptCheckpoint": false,
+      "attemptJournal": "skipped",
+      "attemptLive": "index-absent",
+      "checkpoint": false,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "valid",
+      "live": "journal",
+      "locked": "free",
+      "newerWritten": false,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "failed",
+      "attemptCheckpoint": false,
+      "attemptJournal": "skipped",
+      "attemptLive": "index-absent",
+      "checkpoint": false,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "valid",
+      "live": "journal",
+      "locked": "old",
+      "newerWritten": false,
+      "outcome": "active"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "failed",
+      "attemptCheckpoint": false,
+      "attemptJournal": "skipped",
+      "attemptLive": "index-absent",
+      "checkpoint": false,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "valid",
+      "live": "journal",
+      "locked": "old",
+      "newerWritten": false,
+      "outcome": "releasing"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "failed",
+      "attemptCheckpoint": false,
+      "attemptJournal": "skipped",
+      "attemptLive": "index-absent",
+      "checkpoint": false,
+      "deleted": true,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "absent",
+      "locked": "delete",
+      "newerWritten": false,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "failed",
+      "attemptCheckpoint": false,
+      "attemptJournal": "waiting",
+      "attemptLive": "absent",
+      "checkpoint": false,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "valid",
+      "live": "absent",
+      "locked": "free",
+      "newerWritten": false,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "failed",
+      "attemptCheckpoint": false,
+      "attemptJournal": "waiting",
+      "attemptLive": "absent",
+      "checkpoint": false,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "valid",
+      "live": "absent",
+      "locked": "old",
+      "newerWritten": false,
+      "outcome": "active"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "failed",
+      "attemptCheckpoint": false,
+      "attemptJournal": "waiting",
+      "attemptLive": "absent",
+      "checkpoint": false,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "valid",
+      "live": "absent",
+      "locked": "old",
+      "newerWritten": false,
+      "outcome": "releasing"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "failed",
+      "attemptCheckpoint": false,
+      "attemptJournal": "waiting",
+      "attemptLive": "index-absent",
+      "checkpoint": false,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "valid",
+      "live": "journal",
+      "locked": "free",
+      "newerWritten": false,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "failed",
+      "attemptCheckpoint": false,
+      "attemptJournal": "waiting",
+      "attemptLive": "index-absent",
+      "checkpoint": false,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "valid",
+      "live": "journal",
+      "locked": "old",
+      "newerWritten": false,
+      "outcome": "active"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "failed",
+      "attemptCheckpoint": false,
+      "attemptJournal": "waiting",
+      "attemptLive": "index-absent",
+      "checkpoint": false,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "valid",
+      "live": "journal",
+      "locked": "old",
+      "newerWritten": false,
+      "outcome": "releasing"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "failed",
+      "attemptCheckpoint": true,
+      "attemptJournal": "adopted",
+      "attemptLive": "absent",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "journal",
+      "locked": "adopt",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "failed",
+      "attemptCheckpoint": true,
+      "attemptJournal": "adopted",
+      "attemptLive": "index-absent",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "journal",
+      "locked": "adopt",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "failed",
+      "attemptCheckpoint": true,
+      "attemptJournal": "adopted",
+      "attemptLive": "journal",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "journal",
+      "locked": "adopt",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "failed",
+      "attemptCheckpoint": true,
+      "attemptJournal": "done",
+      "attemptLive": "absent",
+      "checkpoint": false,
+      "deleted": true,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "absent",
+      "locked": "delete",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "failed",
+      "attemptCheckpoint": true,
+      "attemptJournal": "done",
+      "attemptLive": "absent",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "journal",
+      "locked": "delete",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "failed",
+      "attemptCheckpoint": true,
+      "attemptJournal": "done",
+      "attemptLive": "absent",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "journal",
+      "locked": "free",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "failed",
+      "attemptCheckpoint": true,
+      "attemptJournal": "done",
+      "attemptLive": "absent",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "journal",
+      "locked": "other",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "failed",
+      "attemptCheckpoint": true,
+      "attemptJournal": "done",
+      "attemptLive": "index-absent",
+      "checkpoint": false,
+      "deleted": true,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "absent",
+      "locked": "delete",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "failed",
+      "attemptCheckpoint": true,
+      "attemptJournal": "done",
+      "attemptLive": "index-absent",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "journal",
+      "locked": "delete",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "failed",
+      "attemptCheckpoint": true,
+      "attemptJournal": "done",
+      "attemptLive": "index-absent",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "journal",
+      "locked": "free",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "failed",
+      "attemptCheckpoint": true,
+      "attemptJournal": "done",
+      "attemptLive": "index-absent",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "journal",
+      "locked": "other",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "failed",
+      "attemptCheckpoint": true,
+      "attemptJournal": "done",
+      "attemptLive": "journal",
+      "checkpoint": false,
+      "deleted": true,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "absent",
+      "locked": "delete",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "failed",
+      "attemptCheckpoint": true,
+      "attemptJournal": "done",
+      "attemptLive": "journal",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "journal",
+      "locked": "delete",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "failed",
+      "attemptCheckpoint": true,
+      "attemptJournal": "done",
+      "attemptLive": "journal",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "journal",
+      "locked": "free",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "failed",
+      "attemptCheckpoint": true,
+      "attemptJournal": "done",
+      "attemptLive": "journal",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "journal",
+      "locked": "other",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "failed",
+      "attemptCheckpoint": true,
+      "attemptJournal": "holding",
+      "attemptLive": "absent",
+      "checkpoint": false,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "valid",
+      "live": "absent",
+      "locked": "adopt",
+      "newerWritten": false,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "failed",
+      "attemptCheckpoint": true,
+      "attemptJournal": "holding",
+      "attemptLive": "index-absent",
+      "checkpoint": false,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "valid",
+      "live": "journal",
+      "locked": "adopt",
+      "newerWritten": false,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "failed",
+      "attemptCheckpoint": true,
+      "attemptJournal": "skipped",
+      "attemptLive": "absent",
+      "checkpoint": false,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "valid",
+      "live": "absent",
+      "locked": "free",
+      "newerWritten": false,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "failed",
+      "attemptCheckpoint": true,
+      "attemptJournal": "skipped",
+      "attemptLive": "absent",
+      "checkpoint": false,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "valid",
+      "live": "absent",
+      "locked": "other",
+      "newerWritten": false,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "failed",
+      "attemptCheckpoint": true,
+      "attemptJournal": "skipped",
+      "attemptLive": "index-absent",
+      "checkpoint": false,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "valid",
+      "live": "journal",
+      "locked": "delete",
+      "newerWritten": false,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "failed",
+      "attemptCheckpoint": true,
+      "attemptJournal": "skipped",
+      "attemptLive": "index-absent",
+      "checkpoint": false,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "valid",
+      "live": "journal",
+      "locked": "free",
+      "newerWritten": false,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "failed",
+      "attemptCheckpoint": true,
+      "attemptJournal": "skipped",
+      "attemptLive": "index-absent",
+      "checkpoint": false,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "valid",
+      "live": "journal",
+      "locked": "other",
+      "newerWritten": false,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "failed",
+      "attemptCheckpoint": true,
+      "attemptJournal": "skipped",
+      "attemptLive": "index-absent",
+      "checkpoint": false,
+      "deleted": true,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "absent",
+      "locked": "delete",
+      "newerWritten": false,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "failed",
+      "attemptCheckpoint": true,
+      "attemptJournal": "waiting",
+      "attemptLive": "absent",
+      "checkpoint": false,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "valid",
+      "live": "absent",
+      "locked": "free",
+      "newerWritten": false,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "failed",
+      "attemptCheckpoint": true,
+      "attemptJournal": "waiting",
+      "attemptLive": "absent",
+      "checkpoint": false,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "valid",
+      "live": "absent",
+      "locked": "other",
+      "newerWritten": false,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "failed",
+      "attemptCheckpoint": true,
+      "attemptJournal": "waiting",
+      "attemptLive": "index-absent",
+      "checkpoint": false,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "valid",
+      "live": "journal",
+      "locked": "free",
+      "newerWritten": false,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "failed",
+      "attemptCheckpoint": true,
+      "attemptJournal": "waiting",
+      "attemptLive": "index-absent",
+      "checkpoint": false,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "valid",
+      "live": "journal",
+      "locked": "other",
+      "newerWritten": false,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "head-pending",
+      "attemptCheckpoint": false,
+      "attemptJournal": "skipped",
+      "attemptLive": "absent",
+      "checkpoint": false,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "valid",
+      "live": "absent",
+      "locked": "old",
+      "newerWritten": false,
+      "outcome": "active"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "head-pending",
+      "attemptCheckpoint": false,
+      "attemptJournal": "skipped",
+      "attemptLive": "absent",
+      "checkpoint": false,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "valid",
+      "live": "absent",
+      "locked": "old",
+      "newerWritten": false,
+      "outcome": "releasing"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "head-pending",
+      "attemptCheckpoint": false,
+      "attemptJournal": "waiting",
+      "attemptLive": "absent",
+      "checkpoint": false,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "valid",
+      "live": "absent",
+      "locked": "old",
+      "newerWritten": false,
+      "outcome": "active"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "head-pending",
+      "attemptCheckpoint": false,
+      "attemptJournal": "waiting",
+      "attemptLive": "absent",
+      "checkpoint": false,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "valid",
+      "live": "absent",
+      "locked": "old",
+      "newerWritten": false,
+      "outcome": "releasing"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "head-read",
+      "attemptCheckpoint": false,
+      "attemptJournal": "adopted",
+      "attemptLive": "none",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "journal",
+      "locked": "adopt",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "head-read",
+      "attemptCheckpoint": false,
+      "attemptJournal": "done",
+      "attemptLive": "none",
+      "checkpoint": false,
+      "deleted": true,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "absent",
+      "locked": "delete",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "head-read",
+      "attemptCheckpoint": false,
+      "attemptJournal": "done",
+      "attemptLive": "none",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "journal",
+      "locked": "delete",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "head-read",
+      "attemptCheckpoint": false,
+      "attemptJournal": "done",
+      "attemptLive": "none",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "journal",
+      "locked": "free",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "head-read",
+      "attemptCheckpoint": false,
+      "attemptJournal": "holding",
+      "attemptLive": "none",
+      "checkpoint": false,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "valid",
+      "live": "absent",
+      "locked": "adopt",
+      "newerWritten": false,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "head-read",
+      "attemptCheckpoint": false,
+      "attemptJournal": "skipped",
+      "attemptLive": "none",
+      "checkpoint": false,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "valid",
+      "live": "absent",
+      "locked": "free",
+      "newerWritten": false,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "head-read",
+      "attemptCheckpoint": false,
+      "attemptJournal": "skipped",
+      "attemptLive": "none",
+      "checkpoint": false,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "valid",
+      "live": "absent",
+      "locked": "old",
+      "newerWritten": false,
+      "outcome": "active"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "head-read",
+      "attemptCheckpoint": false,
+      "attemptJournal": "skipped",
+      "attemptLive": "none",
+      "checkpoint": false,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "valid",
+      "live": "absent",
+      "locked": "old",
+      "newerWritten": false,
+      "outcome": "releasing"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "head-read",
+      "attemptCheckpoint": false,
+      "attemptJournal": "waiting",
+      "attemptLive": "none",
+      "checkpoint": false,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "valid",
+      "live": "absent",
+      "locked": "free",
+      "newerWritten": false,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "head-read",
+      "attemptCheckpoint": false,
+      "attemptJournal": "waiting",
+      "attemptLive": "none",
+      "checkpoint": false,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "valid",
+      "live": "absent",
+      "locked": "old",
+      "newerWritten": false,
+      "outcome": "active"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "head-read",
+      "attemptCheckpoint": false,
+      "attemptJournal": "waiting",
+      "attemptLive": "none",
+      "checkpoint": false,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "valid",
+      "live": "absent",
+      "locked": "old",
+      "newerWritten": false,
+      "outcome": "releasing"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "head-read",
+      "attemptCheckpoint": true,
+      "attemptJournal": "adopted",
+      "attemptLive": "none",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "journal",
+      "locked": "adopt",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "head-read",
+      "attemptCheckpoint": true,
+      "attemptJournal": "done",
+      "attemptLive": "none",
+      "checkpoint": false,
+      "deleted": true,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "absent",
+      "locked": "delete",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "head-read",
+      "attemptCheckpoint": true,
+      "attemptJournal": "done",
+      "attemptLive": "none",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "journal",
+      "locked": "delete",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "head-read",
+      "attemptCheckpoint": true,
+      "attemptJournal": "done",
+      "attemptLive": "none",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "journal",
+      "locked": "free",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "head-read",
+      "attemptCheckpoint": true,
+      "attemptJournal": "done",
+      "attemptLive": "none",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "journal",
+      "locked": "other",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "head-read",
+      "attemptCheckpoint": true,
+      "attemptJournal": "holding",
+      "attemptLive": "none",
+      "checkpoint": false,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "valid",
+      "live": "absent",
+      "locked": "adopt",
+      "newerWritten": false,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "head-read",
+      "attemptCheckpoint": true,
+      "attemptJournal": "skipped",
+      "attemptLive": "none",
+      "checkpoint": false,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "valid",
+      "live": "absent",
+      "locked": "free",
+      "newerWritten": false,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "head-read",
+      "attemptCheckpoint": true,
+      "attemptJournal": "skipped",
+      "attemptLive": "none",
+      "checkpoint": false,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "valid",
+      "live": "absent",
+      "locked": "other",
+      "newerWritten": false,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "head-read",
+      "attemptCheckpoint": true,
+      "attemptJournal": "waiting",
+      "attemptLive": "none",
+      "checkpoint": false,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "valid",
+      "live": "absent",
+      "locked": "free",
+      "newerWritten": false,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "head-read",
+      "attemptCheckpoint": true,
+      "attemptJournal": "waiting",
+      "attemptLive": "none",
+      "checkpoint": false,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "valid",
+      "live": "absent",
+      "locked": "other",
+      "newerWritten": false,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "head-ready",
+      "attemptCheckpoint": false,
+      "attemptJournal": "adopted",
+      "attemptLive": "absent",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "journal",
+      "locked": "adopt",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "head-ready",
+      "attemptCheckpoint": false,
+      "attemptJournal": "done",
+      "attemptLive": "absent",
+      "checkpoint": false,
+      "deleted": true,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "absent",
+      "locked": "delete",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "head-ready",
+      "attemptCheckpoint": false,
+      "attemptJournal": "done",
+      "attemptLive": "absent",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "journal",
+      "locked": "delete",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "head-ready",
+      "attemptCheckpoint": false,
+      "attemptJournal": "done",
+      "attemptLive": "absent",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "journal",
+      "locked": "free",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "head-ready",
+      "attemptCheckpoint": false,
+      "attemptJournal": "holding",
+      "attemptLive": "absent",
+      "checkpoint": false,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "valid",
+      "live": "absent",
+      "locked": "adopt",
+      "newerWritten": false,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "head-ready",
+      "attemptCheckpoint": false,
+      "attemptJournal": "skipped",
+      "attemptLive": "absent",
+      "checkpoint": false,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "valid",
+      "live": "absent",
+      "locked": "free",
+      "newerWritten": false,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "head-ready",
+      "attemptCheckpoint": false,
+      "attemptJournal": "skipped",
+      "attemptLive": "absent",
+      "checkpoint": false,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "valid",
+      "live": "absent",
+      "locked": "old",
+      "newerWritten": false,
+      "outcome": "active"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "head-ready",
+      "attemptCheckpoint": false,
+      "attemptJournal": "skipped",
+      "attemptLive": "absent",
+      "checkpoint": false,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "valid",
+      "live": "absent",
+      "locked": "old",
+      "newerWritten": false,
+      "outcome": "releasing"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "head-ready",
+      "attemptCheckpoint": false,
+      "attemptJournal": "waiting",
+      "attemptLive": "absent",
+      "checkpoint": false,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "valid",
+      "live": "absent",
+      "locked": "free",
+      "newerWritten": false,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "head-ready",
+      "attemptCheckpoint": false,
+      "attemptJournal": "waiting",
+      "attemptLive": "absent",
+      "checkpoint": false,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "valid",
+      "live": "absent",
+      "locked": "old",
+      "newerWritten": false,
+      "outcome": "active"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "head-ready",
+      "attemptCheckpoint": false,
+      "attemptJournal": "waiting",
+      "attemptLive": "absent",
+      "checkpoint": false,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "valid",
+      "live": "absent",
+      "locked": "old",
+      "newerWritten": false,
+      "outcome": "releasing"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "head-ready",
+      "attemptCheckpoint": true,
+      "attemptJournal": "adopted",
+      "attemptLive": "absent",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "journal",
+      "locked": "adopt",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "head-ready",
+      "attemptCheckpoint": true,
+      "attemptJournal": "done",
+      "attemptLive": "absent",
+      "checkpoint": false,
+      "deleted": true,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "absent",
+      "locked": "delete",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "head-ready",
+      "attemptCheckpoint": true,
+      "attemptJournal": "done",
+      "attemptLive": "absent",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "journal",
+      "locked": "delete",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "head-ready",
+      "attemptCheckpoint": true,
+      "attemptJournal": "done",
+      "attemptLive": "absent",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "journal",
+      "locked": "free",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "head-ready",
+      "attemptCheckpoint": true,
+      "attemptJournal": "done",
+      "attemptLive": "absent",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "journal",
+      "locked": "other",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "head-ready",
+      "attemptCheckpoint": true,
+      "attemptJournal": "holding",
+      "attemptLive": "absent",
+      "checkpoint": false,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "valid",
+      "live": "absent",
+      "locked": "adopt",
+      "newerWritten": false,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "head-ready",
+      "attemptCheckpoint": true,
+      "attemptJournal": "skipped",
+      "attemptLive": "absent",
+      "checkpoint": false,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "valid",
+      "live": "absent",
+      "locked": "free",
+      "newerWritten": false,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "head-ready",
+      "attemptCheckpoint": true,
+      "attemptJournal": "skipped",
+      "attemptLive": "absent",
+      "checkpoint": false,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "valid",
+      "live": "absent",
+      "locked": "other",
+      "newerWritten": false,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "head-ready",
+      "attemptCheckpoint": true,
+      "attemptJournal": "waiting",
+      "attemptLive": "absent",
+      "checkpoint": false,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "valid",
+      "live": "absent",
+      "locked": "free",
+      "newerWritten": false,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "head-ready",
+      "attemptCheckpoint": true,
+      "attemptJournal": "waiting",
+      "attemptLive": "absent",
+      "checkpoint": false,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "valid",
+      "live": "absent",
+      "locked": "other",
+      "newerWritten": false,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "index-batch-ready",
+      "attemptCheckpoint": false,
+      "attemptJournal": "adopted",
+      "attemptLive": "index-absent",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "journal",
+      "locked": "adopt",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "index-batch-ready",
+      "attemptCheckpoint": false,
+      "attemptJournal": "adopted",
+      "attemptLive": "index-present",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "journal",
+      "locked": "adopt",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "index-batch-ready",
+      "attemptCheckpoint": false,
+      "attemptJournal": "done",
+      "attemptLive": "index-absent",
+      "checkpoint": false,
+      "deleted": true,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "absent",
+      "locked": "delete",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "index-batch-ready",
+      "attemptCheckpoint": false,
+      "attemptJournal": "done",
+      "attemptLive": "index-absent",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "journal",
+      "locked": "delete",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "index-batch-ready",
+      "attemptCheckpoint": false,
+      "attemptJournal": "done",
+      "attemptLive": "index-absent",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "journal",
+      "locked": "free",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "index-batch-ready",
+      "attemptCheckpoint": false,
+      "attemptJournal": "done",
+      "attemptLive": "index-present",
+      "checkpoint": false,
+      "deleted": true,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "absent",
+      "locked": "delete",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "index-batch-ready",
+      "attemptCheckpoint": false,
+      "attemptJournal": "done",
+      "attemptLive": "index-present",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "journal",
+      "locked": "delete",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "index-batch-ready",
+      "attemptCheckpoint": false,
+      "attemptJournal": "done",
+      "attemptLive": "index-present",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "journal",
+      "locked": "free",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "index-batch-ready",
+      "attemptCheckpoint": false,
+      "attemptJournal": "holding",
+      "attemptLive": "index-absent",
+      "checkpoint": false,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "valid",
+      "live": "journal",
+      "locked": "adopt",
+      "newerWritten": false,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "index-batch-ready",
+      "attemptCheckpoint": false,
+      "attemptJournal": "skipped",
+      "attemptLive": "index-absent",
+      "checkpoint": false,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "valid",
+      "live": "journal",
+      "locked": "delete",
+      "newerWritten": false,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "index-batch-ready",
+      "attemptCheckpoint": false,
+      "attemptJournal": "skipped",
+      "attemptLive": "index-absent",
+      "checkpoint": false,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "valid",
+      "live": "journal",
+      "locked": "free",
+      "newerWritten": false,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "index-batch-ready",
+      "attemptCheckpoint": false,
+      "attemptJournal": "skipped",
+      "attemptLive": "index-absent",
+      "checkpoint": false,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "valid",
+      "live": "journal",
+      "locked": "old",
+      "newerWritten": false,
+      "outcome": "active"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "index-batch-ready",
+      "attemptCheckpoint": false,
+      "attemptJournal": "skipped",
+      "attemptLive": "index-absent",
+      "checkpoint": false,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "valid",
+      "live": "journal",
+      "locked": "old",
+      "newerWritten": false,
+      "outcome": "releasing"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "index-batch-ready",
+      "attemptCheckpoint": false,
+      "attemptJournal": "skipped",
+      "attemptLive": "index-absent",
+      "checkpoint": false,
+      "deleted": true,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "absent",
+      "locked": "delete",
+      "newerWritten": false,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "index-batch-ready",
+      "attemptCheckpoint": false,
+      "attemptJournal": "waiting",
+      "attemptLive": "index-absent",
+      "checkpoint": false,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "valid",
+      "live": "journal",
+      "locked": "free",
+      "newerWritten": false,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "index-batch-ready",
+      "attemptCheckpoint": false,
+      "attemptJournal": "waiting",
+      "attemptLive": "index-absent",
+      "checkpoint": false,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "valid",
+      "live": "journal",
+      "locked": "old",
+      "newerWritten": false,
+      "outcome": "active"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "index-batch-ready",
+      "attemptCheckpoint": false,
+      "attemptJournal": "waiting",
+      "attemptLive": "index-absent",
+      "checkpoint": false,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "valid",
+      "live": "journal",
+      "locked": "old",
+      "newerWritten": false,
+      "outcome": "releasing"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "index-batch-ready",
+      "attemptCheckpoint": true,
+      "attemptJournal": "adopted",
+      "attemptLive": "index-absent",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "journal",
+      "locked": "adopt",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "index-batch-ready",
+      "attemptCheckpoint": true,
+      "attemptJournal": "adopted",
+      "attemptLive": "index-present",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "journal",
+      "locked": "adopt",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "index-batch-ready",
+      "attemptCheckpoint": true,
+      "attemptJournal": "done",
+      "attemptLive": "index-absent",
+      "checkpoint": false,
+      "deleted": true,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "absent",
+      "locked": "delete",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "index-batch-ready",
+      "attemptCheckpoint": true,
+      "attemptJournal": "done",
+      "attemptLive": "index-absent",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "journal",
+      "locked": "delete",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "index-batch-ready",
+      "attemptCheckpoint": true,
+      "attemptJournal": "done",
+      "attemptLive": "index-absent",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "journal",
+      "locked": "free",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "index-batch-ready",
+      "attemptCheckpoint": true,
+      "attemptJournal": "done",
+      "attemptLive": "index-absent",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "journal",
+      "locked": "other",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "index-batch-ready",
+      "attemptCheckpoint": true,
+      "attemptJournal": "done",
+      "attemptLive": "index-present",
+      "checkpoint": false,
+      "deleted": true,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "absent",
+      "locked": "delete",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "index-batch-ready",
+      "attemptCheckpoint": true,
+      "attemptJournal": "done",
+      "attemptLive": "index-present",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "journal",
+      "locked": "delete",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "index-batch-ready",
+      "attemptCheckpoint": true,
+      "attemptJournal": "done",
+      "attemptLive": "index-present",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "journal",
+      "locked": "free",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "index-batch-ready",
+      "attemptCheckpoint": true,
+      "attemptJournal": "done",
+      "attemptLive": "index-present",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "journal",
+      "locked": "other",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "index-batch-ready",
+      "attemptCheckpoint": true,
+      "attemptJournal": "holding",
+      "attemptLive": "index-absent",
+      "checkpoint": false,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "valid",
+      "live": "journal",
+      "locked": "adopt",
+      "newerWritten": false,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "index-batch-ready",
+      "attemptCheckpoint": true,
+      "attemptJournal": "skipped",
+      "attemptLive": "index-absent",
+      "checkpoint": false,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "valid",
+      "live": "journal",
+      "locked": "delete",
+      "newerWritten": false,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "index-batch-ready",
+      "attemptCheckpoint": true,
+      "attemptJournal": "skipped",
+      "attemptLive": "index-absent",
+      "checkpoint": false,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "valid",
+      "live": "journal",
+      "locked": "free",
+      "newerWritten": false,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "index-batch-ready",
+      "attemptCheckpoint": true,
+      "attemptJournal": "skipped",
+      "attemptLive": "index-absent",
+      "checkpoint": false,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "valid",
+      "live": "journal",
+      "locked": "other",
+      "newerWritten": false,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "index-batch-ready",
+      "attemptCheckpoint": true,
+      "attemptJournal": "skipped",
+      "attemptLive": "index-absent",
+      "checkpoint": false,
+      "deleted": true,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "absent",
+      "locked": "delete",
+      "newerWritten": false,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "index-batch-ready",
+      "attemptCheckpoint": true,
+      "attemptJournal": "waiting",
+      "attemptLive": "index-absent",
+      "checkpoint": false,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "valid",
+      "live": "journal",
+      "locked": "free",
+      "newerWritten": false,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "index-batch-ready",
+      "attemptCheckpoint": true,
+      "attemptJournal": "waiting",
+      "attemptLive": "index-absent",
+      "checkpoint": false,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "valid",
+      "live": "journal",
+      "locked": "other",
+      "newerWritten": false,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "index-pending",
+      "attemptCheckpoint": false,
+      "attemptJournal": "skipped",
+      "attemptLive": "index-absent",
+      "checkpoint": false,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "valid",
+      "live": "journal",
+      "locked": "old",
+      "newerWritten": false,
+      "outcome": "active"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "index-pending",
+      "attemptCheckpoint": false,
+      "attemptJournal": "skipped",
+      "attemptLive": "index-absent",
+      "checkpoint": false,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "valid",
+      "live": "journal",
+      "locked": "old",
+      "newerWritten": false,
+      "outcome": "releasing"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "index-pending",
+      "attemptCheckpoint": false,
+      "attemptJournal": "waiting",
+      "attemptLive": "index-absent",
+      "checkpoint": false,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "valid",
+      "live": "journal",
+      "locked": "old",
+      "newerWritten": false,
+      "outcome": "active"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "index-pending",
+      "attemptCheckpoint": false,
+      "attemptJournal": "waiting",
+      "attemptLive": "index-absent",
+      "checkpoint": false,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "valid",
+      "live": "journal",
+      "locked": "old",
+      "newerWritten": false,
+      "outcome": "releasing"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "index-read",
+      "attemptCheckpoint": false,
+      "attemptJournal": "adopted",
+      "attemptLive": "absent",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "journal",
+      "locked": "adopt",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "index-read",
+      "attemptCheckpoint": false,
+      "attemptJournal": "done",
+      "attemptLive": "absent",
+      "checkpoint": false,
+      "deleted": true,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "absent",
+      "locked": "delete",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "index-read",
+      "attemptCheckpoint": false,
+      "attemptJournal": "done",
+      "attemptLive": "absent",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "journal",
+      "locked": "delete",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "index-read",
+      "attemptCheckpoint": false,
+      "attemptJournal": "done",
+      "attemptLive": "absent",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "journal",
+      "locked": "free",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "index-read",
+      "attemptCheckpoint": false,
+      "attemptJournal": "holding",
+      "attemptLive": "absent",
+      "checkpoint": false,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "valid",
+      "live": "journal",
+      "locked": "adopt",
+      "newerWritten": false,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "index-read",
+      "attemptCheckpoint": false,
+      "attemptJournal": "skipped",
+      "attemptLive": "absent",
+      "checkpoint": false,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "valid",
+      "live": "journal",
+      "locked": "delete",
+      "newerWritten": false,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "index-read",
+      "attemptCheckpoint": false,
+      "attemptJournal": "skipped",
+      "attemptLive": "absent",
+      "checkpoint": false,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "valid",
+      "live": "journal",
+      "locked": "free",
+      "newerWritten": false,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "index-read",
+      "attemptCheckpoint": false,
+      "attemptJournal": "skipped",
+      "attemptLive": "absent",
+      "checkpoint": false,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "valid",
+      "live": "journal",
+      "locked": "old",
+      "newerWritten": false,
+      "outcome": "active"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "index-read",
+      "attemptCheckpoint": false,
+      "attemptJournal": "skipped",
+      "attemptLive": "absent",
+      "checkpoint": false,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "valid",
+      "live": "journal",
+      "locked": "old",
+      "newerWritten": false,
+      "outcome": "releasing"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "index-read",
+      "attemptCheckpoint": false,
+      "attemptJournal": "skipped",
+      "attemptLive": "absent",
+      "checkpoint": false,
+      "deleted": true,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "absent",
+      "locked": "delete",
+      "newerWritten": false,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "index-read",
+      "attemptCheckpoint": false,
+      "attemptJournal": "waiting",
+      "attemptLive": "absent",
+      "checkpoint": false,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "valid",
+      "live": "journal",
+      "locked": "free",
+      "newerWritten": false,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "index-read",
+      "attemptCheckpoint": false,
+      "attemptJournal": "waiting",
+      "attemptLive": "absent",
+      "checkpoint": false,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "valid",
+      "live": "journal",
+      "locked": "old",
+      "newerWritten": false,
+      "outcome": "active"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "index-read",
+      "attemptCheckpoint": false,
+      "attemptJournal": "waiting",
+      "attemptLive": "absent",
+      "checkpoint": false,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "valid",
+      "live": "journal",
+      "locked": "old",
+      "newerWritten": false,
+      "outcome": "releasing"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "index-read",
+      "attemptCheckpoint": true,
+      "attemptJournal": "adopted",
+      "attemptLive": "absent",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "journal",
+      "locked": "adopt",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "index-read",
+      "attemptCheckpoint": true,
+      "attemptJournal": "done",
+      "attemptLive": "absent",
+      "checkpoint": false,
+      "deleted": true,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "absent",
+      "locked": "delete",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "index-read",
+      "attemptCheckpoint": true,
+      "attemptJournal": "done",
+      "attemptLive": "absent",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "journal",
+      "locked": "delete",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "index-read",
+      "attemptCheckpoint": true,
+      "attemptJournal": "done",
+      "attemptLive": "absent",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "journal",
+      "locked": "free",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "index-read",
+      "attemptCheckpoint": true,
+      "attemptJournal": "done",
+      "attemptLive": "absent",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "journal",
+      "locked": "other",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "index-read",
+      "attemptCheckpoint": true,
+      "attemptJournal": "holding",
+      "attemptLive": "absent",
+      "checkpoint": false,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "valid",
+      "live": "journal",
+      "locked": "adopt",
+      "newerWritten": false,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "index-read",
+      "attemptCheckpoint": true,
+      "attemptJournal": "skipped",
+      "attemptLive": "absent",
+      "checkpoint": false,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "valid",
+      "live": "journal",
+      "locked": "delete",
+      "newerWritten": false,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "index-read",
+      "attemptCheckpoint": true,
+      "attemptJournal": "skipped",
+      "attemptLive": "absent",
+      "checkpoint": false,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "valid",
+      "live": "journal",
+      "locked": "free",
+      "newerWritten": false,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "index-read",
+      "attemptCheckpoint": true,
+      "attemptJournal": "skipped",
+      "attemptLive": "absent",
+      "checkpoint": false,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "valid",
+      "live": "journal",
+      "locked": "other",
+      "newerWritten": false,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "index-read",
+      "attemptCheckpoint": true,
+      "attemptJournal": "skipped",
+      "attemptLive": "absent",
+      "checkpoint": false,
+      "deleted": true,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "absent",
+      "locked": "delete",
+      "newerWritten": false,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "index-read",
+      "attemptCheckpoint": true,
+      "attemptJournal": "waiting",
+      "attemptLive": "absent",
+      "checkpoint": false,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "valid",
+      "live": "journal",
+      "locked": "free",
+      "newerWritten": false,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "index-read",
+      "attemptCheckpoint": true,
+      "attemptJournal": "waiting",
+      "attemptLive": "absent",
+      "checkpoint": false,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "valid",
+      "live": "journal",
+      "locked": "other",
+      "newerWritten": false,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "index-ready",
+      "attemptCheckpoint": false,
+      "attemptJournal": "adopted",
+      "attemptLive": "absent",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "journal",
+      "locked": "adopt",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "index-ready",
+      "attemptCheckpoint": false,
+      "attemptJournal": "done",
+      "attemptLive": "absent",
+      "checkpoint": false,
+      "deleted": true,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "absent",
+      "locked": "delete",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "index-ready",
+      "attemptCheckpoint": false,
+      "attemptJournal": "done",
+      "attemptLive": "absent",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "journal",
+      "locked": "delete",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "index-ready",
+      "attemptCheckpoint": false,
+      "attemptJournal": "done",
+      "attemptLive": "absent",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "journal",
+      "locked": "free",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "index-ready",
+      "attemptCheckpoint": false,
+      "attemptJournal": "holding",
+      "attemptLive": "absent",
+      "checkpoint": false,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "valid",
+      "live": "journal",
+      "locked": "adopt",
+      "newerWritten": false,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "index-ready",
+      "attemptCheckpoint": false,
+      "attemptJournal": "skipped",
+      "attemptLive": "absent",
+      "checkpoint": false,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "valid",
+      "live": "journal",
+      "locked": "delete",
+      "newerWritten": false,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "index-ready",
+      "attemptCheckpoint": false,
+      "attemptJournal": "skipped",
+      "attemptLive": "absent",
+      "checkpoint": false,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "valid",
+      "live": "journal",
+      "locked": "free",
+      "newerWritten": false,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "index-ready",
+      "attemptCheckpoint": false,
+      "attemptJournal": "skipped",
+      "attemptLive": "absent",
+      "checkpoint": false,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "valid",
+      "live": "journal",
+      "locked": "old",
+      "newerWritten": false,
+      "outcome": "active"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "index-ready",
+      "attemptCheckpoint": false,
+      "attemptJournal": "skipped",
+      "attemptLive": "absent",
+      "checkpoint": false,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "valid",
+      "live": "journal",
+      "locked": "old",
+      "newerWritten": false,
+      "outcome": "releasing"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "index-ready",
+      "attemptCheckpoint": false,
+      "attemptJournal": "skipped",
+      "attemptLive": "absent",
+      "checkpoint": false,
+      "deleted": true,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "absent",
+      "locked": "delete",
+      "newerWritten": false,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "index-ready",
+      "attemptCheckpoint": false,
+      "attemptJournal": "waiting",
+      "attemptLive": "absent",
+      "checkpoint": false,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "valid",
+      "live": "journal",
+      "locked": "free",
+      "newerWritten": false,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "index-ready",
+      "attemptCheckpoint": false,
+      "attemptJournal": "waiting",
+      "attemptLive": "absent",
+      "checkpoint": false,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "valid",
+      "live": "journal",
+      "locked": "old",
+      "newerWritten": false,
+      "outcome": "active"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "index-ready",
+      "attemptCheckpoint": false,
+      "attemptJournal": "waiting",
+      "attemptLive": "absent",
+      "checkpoint": false,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "valid",
+      "live": "journal",
+      "locked": "old",
+      "newerWritten": false,
+      "outcome": "releasing"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "index-ready",
+      "attemptCheckpoint": true,
+      "attemptJournal": "adopted",
+      "attemptLive": "absent",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "journal",
+      "locked": "adopt",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "index-ready",
+      "attemptCheckpoint": true,
+      "attemptJournal": "done",
+      "attemptLive": "absent",
+      "checkpoint": false,
+      "deleted": true,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "absent",
+      "locked": "delete",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "index-ready",
+      "attemptCheckpoint": true,
+      "attemptJournal": "done",
+      "attemptLive": "absent",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "journal",
+      "locked": "delete",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "index-ready",
+      "attemptCheckpoint": true,
+      "attemptJournal": "done",
+      "attemptLive": "absent",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "journal",
+      "locked": "free",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "index-ready",
+      "attemptCheckpoint": true,
+      "attemptJournal": "done",
+      "attemptLive": "absent",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "journal",
+      "locked": "other",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "index-ready",
+      "attemptCheckpoint": true,
+      "attemptJournal": "holding",
+      "attemptLive": "absent",
+      "checkpoint": false,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "valid",
+      "live": "journal",
+      "locked": "adopt",
+      "newerWritten": false,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "index-ready",
+      "attemptCheckpoint": true,
+      "attemptJournal": "skipped",
+      "attemptLive": "absent",
+      "checkpoint": false,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "valid",
+      "live": "journal",
+      "locked": "delete",
+      "newerWritten": false,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "index-ready",
+      "attemptCheckpoint": true,
+      "attemptJournal": "skipped",
+      "attemptLive": "absent",
+      "checkpoint": false,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "valid",
+      "live": "journal",
+      "locked": "free",
+      "newerWritten": false,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "index-ready",
+      "attemptCheckpoint": true,
+      "attemptJournal": "skipped",
+      "attemptLive": "absent",
+      "checkpoint": false,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "valid",
+      "live": "journal",
+      "locked": "other",
+      "newerWritten": false,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "index-ready",
+      "attemptCheckpoint": true,
+      "attemptJournal": "skipped",
+      "attemptLive": "absent",
+      "checkpoint": false,
+      "deleted": true,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "absent",
+      "locked": "delete",
+      "newerWritten": false,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "index-ready",
+      "attemptCheckpoint": true,
+      "attemptJournal": "waiting",
+      "attemptLive": "absent",
+      "checkpoint": false,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "valid",
+      "live": "journal",
+      "locked": "free",
+      "newerWritten": false,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "index-ready",
+      "attemptCheckpoint": true,
+      "attemptJournal": "waiting",
+      "attemptLive": "absent",
+      "checkpoint": false,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "valid",
+      "live": "journal",
+      "locked": "other",
+      "newerWritten": false,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "index-start",
+      "attemptCheckpoint": false,
+      "attemptJournal": "adopted",
+      "attemptLive": "absent",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "journal",
+      "locked": "adopt",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "index-start",
+      "attemptCheckpoint": false,
+      "attemptJournal": "done",
+      "attemptLive": "absent",
+      "checkpoint": false,
+      "deleted": true,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "absent",
+      "locked": "delete",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "index-start",
+      "attemptCheckpoint": false,
+      "attemptJournal": "done",
+      "attemptLive": "absent",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "journal",
+      "locked": "delete",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "index-start",
+      "attemptCheckpoint": false,
+      "attemptJournal": "done",
+      "attemptLive": "absent",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "journal",
+      "locked": "free",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "index-start",
+      "attemptCheckpoint": false,
+      "attemptJournal": "holding",
+      "attemptLive": "absent",
+      "checkpoint": false,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "valid",
+      "live": "journal",
+      "locked": "adopt",
+      "newerWritten": false,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "index-start",
+      "attemptCheckpoint": false,
+      "attemptJournal": "skipped",
+      "attemptLive": "absent",
+      "checkpoint": false,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "valid",
+      "live": "journal",
+      "locked": "delete",
+      "newerWritten": false,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "index-start",
+      "attemptCheckpoint": false,
+      "attemptJournal": "skipped",
+      "attemptLive": "absent",
+      "checkpoint": false,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "valid",
+      "live": "journal",
+      "locked": "free",
+      "newerWritten": false,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "index-start",
+      "attemptCheckpoint": false,
+      "attemptJournal": "skipped",
+      "attemptLive": "absent",
+      "checkpoint": false,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "valid",
+      "live": "journal",
+      "locked": "old",
+      "newerWritten": false,
+      "outcome": "active"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "index-start",
+      "attemptCheckpoint": false,
+      "attemptJournal": "skipped",
+      "attemptLive": "absent",
+      "checkpoint": false,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "valid",
+      "live": "journal",
+      "locked": "old",
+      "newerWritten": false,
+      "outcome": "releasing"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "index-start",
+      "attemptCheckpoint": false,
+      "attemptJournal": "skipped",
+      "attemptLive": "absent",
+      "checkpoint": false,
+      "deleted": true,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "absent",
+      "locked": "delete",
+      "newerWritten": false,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "index-start",
+      "attemptCheckpoint": false,
+      "attemptJournal": "waiting",
+      "attemptLive": "absent",
+      "checkpoint": false,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "valid",
+      "live": "journal",
+      "locked": "free",
+      "newerWritten": false,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "index-start",
+      "attemptCheckpoint": false,
+      "attemptJournal": "waiting",
+      "attemptLive": "absent",
+      "checkpoint": false,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "valid",
+      "live": "journal",
+      "locked": "old",
+      "newerWritten": false,
+      "outcome": "active"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "index-start",
+      "attemptCheckpoint": false,
+      "attemptJournal": "waiting",
+      "attemptLive": "absent",
+      "checkpoint": false,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "valid",
+      "live": "journal",
+      "locked": "old",
+      "newerWritten": false,
+      "outcome": "releasing"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "index-start",
+      "attemptCheckpoint": true,
+      "attemptJournal": "adopted",
+      "attemptLive": "absent",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "journal",
+      "locked": "adopt",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "index-start",
+      "attemptCheckpoint": true,
+      "attemptJournal": "done",
+      "attemptLive": "absent",
+      "checkpoint": false,
+      "deleted": true,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "absent",
+      "locked": "delete",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "index-start",
+      "attemptCheckpoint": true,
+      "attemptJournal": "done",
+      "attemptLive": "absent",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "journal",
+      "locked": "delete",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "index-start",
+      "attemptCheckpoint": true,
+      "attemptJournal": "done",
+      "attemptLive": "absent",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "journal",
+      "locked": "free",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "index-start",
+      "attemptCheckpoint": true,
+      "attemptJournal": "done",
+      "attemptLive": "absent",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "journal",
+      "locked": "other",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "index-start",
+      "attemptCheckpoint": true,
+      "attemptJournal": "holding",
+      "attemptLive": "absent",
+      "checkpoint": false,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "valid",
+      "live": "journal",
+      "locked": "adopt",
+      "newerWritten": false,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "index-start",
+      "attemptCheckpoint": true,
+      "attemptJournal": "skipped",
+      "attemptLive": "absent",
+      "checkpoint": false,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "valid",
+      "live": "journal",
+      "locked": "delete",
+      "newerWritten": false,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "index-start",
+      "attemptCheckpoint": true,
+      "attemptJournal": "skipped",
+      "attemptLive": "absent",
+      "checkpoint": false,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "valid",
+      "live": "journal",
+      "locked": "free",
+      "newerWritten": false,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "index-start",
+      "attemptCheckpoint": true,
+      "attemptJournal": "skipped",
+      "attemptLive": "absent",
+      "checkpoint": false,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "valid",
+      "live": "journal",
+      "locked": "other",
+      "newerWritten": false,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "index-start",
+      "attemptCheckpoint": true,
+      "attemptJournal": "skipped",
+      "attemptLive": "absent",
+      "checkpoint": false,
+      "deleted": true,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "absent",
+      "locked": "delete",
+      "newerWritten": false,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "index-start",
+      "attemptCheckpoint": true,
+      "attemptJournal": "waiting",
+      "attemptLive": "absent",
+      "checkpoint": false,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "valid",
+      "live": "journal",
+      "locked": "free",
+      "newerWritten": false,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": false,
+      "adoptedFrom": "index-start",
+      "attemptCheckpoint": true,
+      "attemptJournal": "waiting",
+      "attemptLive": "absent",
+      "checkpoint": false,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "valid",
+      "live": "journal",
+      "locked": "other",
+      "newerWritten": false,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": true,
+      "adoptedFrom": "done",
+      "attemptCheckpoint": true,
+      "attemptJournal": "done",
+      "attemptLive": "absent",
+      "checkpoint": false,
+      "deleted": true,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "absent",
+      "locked": "delete",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": true,
+      "adoptedFrom": "done",
+      "attemptCheckpoint": true,
+      "attemptJournal": "done",
+      "attemptLive": "absent",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "journal",
+      "locked": "delete",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": true,
+      "adoptedFrom": "done",
+      "attemptCheckpoint": true,
+      "attemptJournal": "done",
+      "attemptLive": "absent",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "journal",
+      "locked": "free",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": true,
+      "adoptedFrom": "done",
+      "attemptCheckpoint": true,
+      "attemptJournal": "done",
+      "attemptLive": "absent",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "journal",
+      "locked": "other",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": true,
+      "adoptedFrom": "done",
+      "attemptCheckpoint": true,
+      "attemptJournal": "done",
+      "attemptLive": "index-absent",
+      "checkpoint": false,
+      "deleted": true,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "absent",
+      "locked": "delete",
+      "newerWritten": false,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": true,
+      "adoptedFrom": "done",
+      "attemptCheckpoint": true,
+      "attemptJournal": "done",
+      "attemptLive": "index-absent",
+      "checkpoint": false,
+      "deleted": true,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "absent",
+      "locked": "delete",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": true,
+      "adoptedFrom": "done",
+      "attemptCheckpoint": true,
+      "attemptJournal": "done",
+      "attemptLive": "index-absent",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "journal",
+      "locked": "delete",
+      "newerWritten": false,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": true,
+      "adoptedFrom": "done",
+      "attemptCheckpoint": true,
+      "attemptJournal": "done",
+      "attemptLive": "index-absent",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "journal",
+      "locked": "delete",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": true,
+      "adoptedFrom": "done",
+      "attemptCheckpoint": true,
+      "attemptJournal": "done",
+      "attemptLive": "index-absent",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "journal",
+      "locked": "free",
+      "newerWritten": false,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": true,
+      "adoptedFrom": "done",
+      "attemptCheckpoint": true,
+      "attemptJournal": "done",
+      "attemptLive": "index-absent",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "journal",
+      "locked": "free",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": true,
+      "adoptedFrom": "done",
+      "attemptCheckpoint": true,
+      "attemptJournal": "done",
+      "attemptLive": "index-absent",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "journal",
+      "locked": "other",
+      "newerWritten": false,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": true,
+      "adoptedFrom": "done",
+      "attemptCheckpoint": true,
+      "attemptJournal": "done",
+      "attemptLive": "index-absent",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "journal",
+      "locked": "other",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": true,
+      "adoptedFrom": "done",
+      "attemptCheckpoint": true,
+      "attemptJournal": "skipped",
+      "attemptLive": "index-absent",
+      "checkpoint": false,
+      "deleted": true,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "absent",
+      "locked": "delete",
+      "newerWritten": false,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": true,
+      "adoptedFrom": "done",
+      "attemptCheckpoint": true,
+      "attemptJournal": "skipped",
+      "attemptLive": "index-absent",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "journal",
+      "locked": "delete",
+      "newerWritten": false,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": true,
+      "adoptedFrom": "done",
+      "attemptCheckpoint": true,
+      "attemptJournal": "skipped",
+      "attemptLive": "index-absent",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "journal",
+      "locked": "free",
+      "newerWritten": false,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": true,
+      "adoptedFrom": "done",
+      "attemptCheckpoint": true,
+      "attemptJournal": "skipped",
+      "attemptLive": "index-absent",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "journal",
+      "locked": "other",
+      "newerWritten": false,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": true,
+      "adoptedFrom": "done",
+      "attemptCheckpoint": true,
+      "attemptJournal": "skipped",
+      "attemptLive": "index-absent",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "valid",
+      "live": "journal",
+      "locked": "delete",
+      "newerWritten": false,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": true,
+      "adoptedFrom": "done",
+      "attemptCheckpoint": true,
+      "attemptJournal": "skipped",
+      "attemptLive": "index-absent",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "valid",
+      "live": "journal",
+      "locked": "free",
+      "newerWritten": false,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": true,
+      "adoptedFrom": "done",
+      "attemptCheckpoint": true,
+      "attemptJournal": "skipped",
+      "attemptLive": "index-absent",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "valid",
+      "live": "journal",
+      "locked": "other",
+      "newerWritten": false,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": true,
+      "adoptedFrom": "failed",
+      "attemptCheckpoint": true,
+      "attemptJournal": "done",
+      "attemptLive": "absent",
+      "checkpoint": false,
+      "deleted": true,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "absent",
+      "locked": "delete",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": true,
+      "adoptedFrom": "failed",
+      "attemptCheckpoint": true,
+      "attemptJournal": "done",
+      "attemptLive": "absent",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "journal",
+      "locked": "delete",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": true,
+      "adoptedFrom": "failed",
+      "attemptCheckpoint": true,
+      "attemptJournal": "done",
+      "attemptLive": "absent",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "journal",
+      "locked": "free",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": true,
+      "adoptedFrom": "failed",
+      "attemptCheckpoint": true,
+      "attemptJournal": "done",
+      "attemptLive": "absent",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "journal",
+      "locked": "other",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": true,
+      "adoptedFrom": "failed",
+      "attemptCheckpoint": true,
+      "attemptJournal": "done",
+      "attemptLive": "index-absent",
+      "checkpoint": false,
+      "deleted": true,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "absent",
+      "locked": "delete",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": true,
+      "adoptedFrom": "failed",
+      "attemptCheckpoint": true,
+      "attemptJournal": "done",
+      "attemptLive": "index-absent",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "journal",
+      "locked": "delete",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": true,
+      "adoptedFrom": "failed",
+      "attemptCheckpoint": true,
+      "attemptJournal": "done",
+      "attemptLive": "index-absent",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "journal",
+      "locked": "free",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": true,
+      "adoptedFrom": "failed",
+      "attemptCheckpoint": true,
+      "attemptJournal": "done",
+      "attemptLive": "index-absent",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "journal",
+      "locked": "other",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": true,
+      "adoptedFrom": "failed",
+      "attemptCheckpoint": true,
+      "attemptJournal": "done",
+      "attemptLive": "journal",
+      "checkpoint": false,
+      "deleted": true,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "absent",
+      "locked": "delete",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": true,
+      "adoptedFrom": "failed",
+      "attemptCheckpoint": true,
+      "attemptJournal": "done",
+      "attemptLive": "journal",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "journal",
+      "locked": "delete",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": true,
+      "adoptedFrom": "failed",
+      "attemptCheckpoint": true,
+      "attemptJournal": "done",
+      "attemptLive": "journal",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "journal",
+      "locked": "free",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": true,
+      "adoptedFrom": "failed",
+      "attemptCheckpoint": true,
+      "attemptJournal": "done",
+      "attemptLive": "journal",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "journal",
+      "locked": "other",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": true,
+      "adoptedFrom": "failed",
+      "attemptCheckpoint": true,
+      "attemptJournal": "skipped",
+      "attemptLive": "index-absent",
+      "checkpoint": false,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "valid",
+      "live": "journal",
+      "locked": "delete",
+      "newerWritten": false,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": true,
+      "adoptedFrom": "failed",
+      "attemptCheckpoint": true,
+      "attemptJournal": "skipped",
+      "attemptLive": "index-absent",
+      "checkpoint": false,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "valid",
+      "live": "journal",
+      "locked": "free",
+      "newerWritten": false,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": true,
+      "adoptedFrom": "failed",
+      "attemptCheckpoint": true,
+      "attemptJournal": "skipped",
+      "attemptLive": "index-absent",
+      "checkpoint": false,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "valid",
+      "live": "journal",
+      "locked": "other",
+      "newerWritten": false,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": true,
+      "adoptedFrom": "failed",
+      "attemptCheckpoint": true,
+      "attemptJournal": "skipped",
+      "attemptLive": "index-absent",
+      "checkpoint": false,
+      "deleted": true,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "absent",
+      "locked": "delete",
+      "newerWritten": false,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": true,
+      "adoptedFrom": "head-read",
+      "attemptCheckpoint": true,
+      "attemptJournal": "done",
+      "attemptLive": "none",
+      "checkpoint": false,
+      "deleted": true,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "absent",
+      "locked": "delete",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": true,
+      "adoptedFrom": "head-read",
+      "attemptCheckpoint": true,
+      "attemptJournal": "done",
+      "attemptLive": "none",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "journal",
+      "locked": "delete",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": true,
+      "adoptedFrom": "head-read",
+      "attemptCheckpoint": true,
+      "attemptJournal": "done",
+      "attemptLive": "none",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "journal",
+      "locked": "free",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": true,
+      "adoptedFrom": "head-read",
+      "attemptCheckpoint": true,
+      "attemptJournal": "done",
+      "attemptLive": "none",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "journal",
+      "locked": "other",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": true,
+      "adoptedFrom": "head-ready",
+      "attemptCheckpoint": true,
+      "attemptJournal": "done",
+      "attemptLive": "absent",
+      "checkpoint": false,
+      "deleted": true,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "absent",
+      "locked": "delete",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": true,
+      "adoptedFrom": "head-ready",
+      "attemptCheckpoint": true,
+      "attemptJournal": "done",
+      "attemptLive": "absent",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "journal",
+      "locked": "delete",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": true,
+      "adoptedFrom": "head-ready",
+      "attemptCheckpoint": true,
+      "attemptJournal": "done",
+      "attemptLive": "absent",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "journal",
+      "locked": "free",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": true,
+      "adoptedFrom": "head-ready",
+      "attemptCheckpoint": true,
+      "attemptJournal": "done",
+      "attemptLive": "absent",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "journal",
+      "locked": "other",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": true,
+      "adoptedFrom": "index-batch-ready",
+      "attemptCheckpoint": true,
+      "attemptJournal": "done",
+      "attemptLive": "index-absent",
+      "checkpoint": false,
+      "deleted": true,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "absent",
+      "locked": "delete",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": true,
+      "adoptedFrom": "index-batch-ready",
+      "attemptCheckpoint": true,
+      "attemptJournal": "done",
+      "attemptLive": "index-absent",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "journal",
+      "locked": "delete",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": true,
+      "adoptedFrom": "index-batch-ready",
+      "attemptCheckpoint": true,
+      "attemptJournal": "done",
+      "attemptLive": "index-absent",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "journal",
+      "locked": "free",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": true,
+      "adoptedFrom": "index-batch-ready",
+      "attemptCheckpoint": true,
+      "attemptJournal": "done",
+      "attemptLive": "index-absent",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "journal",
+      "locked": "other",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": true,
+      "adoptedFrom": "index-batch-ready",
+      "attemptCheckpoint": true,
+      "attemptJournal": "done",
+      "attemptLive": "index-present",
+      "checkpoint": false,
+      "deleted": true,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "absent",
+      "locked": "delete",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": true,
+      "adoptedFrom": "index-batch-ready",
+      "attemptCheckpoint": true,
+      "attemptJournal": "done",
+      "attemptLive": "index-present",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "journal",
+      "locked": "delete",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": true,
+      "adoptedFrom": "index-batch-ready",
+      "attemptCheckpoint": true,
+      "attemptJournal": "done",
+      "attemptLive": "index-present",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "journal",
+      "locked": "free",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": true,
+      "adoptedFrom": "index-batch-ready",
+      "attemptCheckpoint": true,
+      "attemptJournal": "done",
+      "attemptLive": "index-present",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "journal",
+      "locked": "other",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": true,
+      "adoptedFrom": "index-batch-ready",
+      "attemptCheckpoint": true,
+      "attemptJournal": "skipped",
+      "attemptLive": "index-absent",
+      "checkpoint": false,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "valid",
+      "live": "journal",
+      "locked": "delete",
+      "newerWritten": false,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": true,
+      "adoptedFrom": "index-batch-ready",
+      "attemptCheckpoint": true,
+      "attemptJournal": "skipped",
+      "attemptLive": "index-absent",
+      "checkpoint": false,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "valid",
+      "live": "journal",
+      "locked": "free",
+      "newerWritten": false,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": true,
+      "adoptedFrom": "index-batch-ready",
+      "attemptCheckpoint": true,
+      "attemptJournal": "skipped",
+      "attemptLive": "index-absent",
+      "checkpoint": false,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "valid",
+      "live": "journal",
+      "locked": "other",
+      "newerWritten": false,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": true,
+      "adoptedFrom": "index-batch-ready",
+      "attemptCheckpoint": true,
+      "attemptJournal": "skipped",
+      "attemptLive": "index-absent",
+      "checkpoint": false,
+      "deleted": true,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "absent",
+      "locked": "delete",
+      "newerWritten": false,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": true,
+      "adoptedFrom": "index-read",
+      "attemptCheckpoint": true,
+      "attemptJournal": "done",
+      "attemptLive": "absent",
+      "checkpoint": false,
+      "deleted": true,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "absent",
+      "locked": "delete",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": true,
+      "adoptedFrom": "index-read",
+      "attemptCheckpoint": true,
+      "attemptJournal": "done",
+      "attemptLive": "absent",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "journal",
+      "locked": "delete",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": true,
+      "adoptedFrom": "index-read",
+      "attemptCheckpoint": true,
+      "attemptJournal": "done",
+      "attemptLive": "absent",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "journal",
+      "locked": "free",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": true,
+      "adoptedFrom": "index-read",
+      "attemptCheckpoint": true,
+      "attemptJournal": "done",
+      "attemptLive": "absent",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "journal",
+      "locked": "other",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": true,
+      "adoptedFrom": "index-read",
+      "attemptCheckpoint": true,
+      "attemptJournal": "skipped",
+      "attemptLive": "absent",
+      "checkpoint": false,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "valid",
+      "live": "journal",
+      "locked": "delete",
+      "newerWritten": false,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": true,
+      "adoptedFrom": "index-read",
+      "attemptCheckpoint": true,
+      "attemptJournal": "skipped",
+      "attemptLive": "absent",
+      "checkpoint": false,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "valid",
+      "live": "journal",
+      "locked": "free",
+      "newerWritten": false,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": true,
+      "adoptedFrom": "index-read",
+      "attemptCheckpoint": true,
+      "attemptJournal": "skipped",
+      "attemptLive": "absent",
+      "checkpoint": false,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "valid",
+      "live": "journal",
+      "locked": "other",
+      "newerWritten": false,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": true,
+      "adoptedFrom": "index-read",
+      "attemptCheckpoint": true,
+      "attemptJournal": "skipped",
+      "attemptLive": "absent",
+      "checkpoint": false,
+      "deleted": true,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "absent",
+      "locked": "delete",
+      "newerWritten": false,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": true,
+      "adoptedFrom": "index-ready",
+      "attemptCheckpoint": true,
+      "attemptJournal": "done",
+      "attemptLive": "absent",
+      "checkpoint": false,
+      "deleted": true,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "absent",
+      "locked": "delete",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": true,
+      "adoptedFrom": "index-ready",
+      "attemptCheckpoint": true,
+      "attemptJournal": "done",
+      "attemptLive": "absent",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "journal",
+      "locked": "delete",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": true,
+      "adoptedFrom": "index-ready",
+      "attemptCheckpoint": true,
+      "attemptJournal": "done",
+      "attemptLive": "absent",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "journal",
+      "locked": "free",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": true,
+      "adoptedFrom": "index-ready",
+      "attemptCheckpoint": true,
+      "attemptJournal": "done",
+      "attemptLive": "absent",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "journal",
+      "locked": "other",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": true,
+      "adoptedFrom": "index-ready",
+      "attemptCheckpoint": true,
+      "attemptJournal": "skipped",
+      "attemptLive": "absent",
+      "checkpoint": false,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "valid",
+      "live": "journal",
+      "locked": "delete",
+      "newerWritten": false,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": true,
+      "adoptedFrom": "index-ready",
+      "attemptCheckpoint": true,
+      "attemptJournal": "skipped",
+      "attemptLive": "absent",
+      "checkpoint": false,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "valid",
+      "live": "journal",
+      "locked": "free",
+      "newerWritten": false,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": true,
+      "adoptedFrom": "index-ready",
+      "attemptCheckpoint": true,
+      "attemptJournal": "skipped",
+      "attemptLive": "absent",
+      "checkpoint": false,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "valid",
+      "live": "journal",
+      "locked": "other",
+      "newerWritten": false,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": true,
+      "adoptedFrom": "index-ready",
+      "attemptCheckpoint": true,
+      "attemptJournal": "skipped",
+      "attemptLive": "absent",
+      "checkpoint": false,
+      "deleted": true,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "absent",
+      "locked": "delete",
+      "newerWritten": false,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": true,
+      "adoptedFrom": "index-start",
+      "attemptCheckpoint": true,
+      "attemptJournal": "done",
+      "attemptLive": "absent",
+      "checkpoint": false,
+      "deleted": true,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "absent",
+      "locked": "delete",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": true,
+      "adoptedFrom": "index-start",
+      "attemptCheckpoint": true,
+      "attemptJournal": "done",
+      "attemptLive": "absent",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "journal",
+      "locked": "delete",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": true,
+      "adoptedFrom": "index-start",
+      "attemptCheckpoint": true,
+      "attemptJournal": "done",
+      "attemptLive": "absent",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "journal",
+      "locked": "free",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": true,
+      "adoptedFrom": "index-start",
+      "attemptCheckpoint": true,
+      "attemptJournal": "done",
+      "attemptLive": "absent",
+      "checkpoint": true,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "journal",
+      "locked": "other",
+      "newerWritten": true,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": true,
+      "adoptedFrom": "index-start",
+      "attemptCheckpoint": true,
+      "attemptJournal": "skipped",
+      "attemptLive": "absent",
+      "checkpoint": false,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "valid",
+      "live": "journal",
+      "locked": "delete",
+      "newerWritten": false,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": true,
+      "adoptedFrom": "index-start",
+      "attemptCheckpoint": true,
+      "attemptJournal": "skipped",
+      "attemptLive": "absent",
+      "checkpoint": false,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "valid",
+      "live": "journal",
+      "locked": "free",
+      "newerWritten": false,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": true,
+      "adoptedFrom": "index-start",
+      "attemptCheckpoint": true,
+      "attemptJournal": "skipped",
+      "attemptLive": "absent",
+      "checkpoint": false,
+      "deleted": false,
+      "follows": [
+        "absent"
+      ],
+      "journal": "valid",
+      "live": "journal",
+      "locked": "other",
+      "newerWritten": false,
+      "outcome": "released"
+    },
+    {
+      "adoptedCheckpoint": true,
+      "adoptedFrom": "index-start",
+      "attemptCheckpoint": true,
+      "attemptJournal": "skipped",
+      "attemptLive": "absent",
+      "checkpoint": false,
+      "deleted": true,
+      "follows": [
+        "absent"
+      ],
+      "journal": "absent",
+      "live": "absent",
+      "locked": "delete",
+      "newerWritten": false,
+      "outcome": "released"
+    }
+  ],
+  "edges": [
+    [
+      0,
+      5,
+      "LifecycleReleaseAdopt"
+    ],
+    [
+      1,
+      10,
+      "LifecycleReleaseAdopt"
+    ],
+    [
+      2,
+      11,
+      "LifecycleReleaseAdopt"
+    ],
+    [
+      4,
+      3,
+      "LifecycleDelete"
+    ],
+    [
+      5,
+      4,
+      "LifecycleAcquireDelete"
+    ],
+    [
+      5,
+      35,
+      "LifecycleOtherOpen"
+    ],
+    [
+      8,
+      6,
+      "LifecycleDelete"
+    ],
+    [
+      9,
+      7,
+      "LifecycleDelete"
+    ],
+    [
+      10,
+      8,
+      "LifecycleAcquireDelete"
+    ],
+    [
+      10,
+      42,
+      "LifecycleOtherOpen"
+    ],
+    [
+      11,
+      9,
+      "LifecycleAcquireDelete"
+    ],
+    [
+      11,
+      43,
+      "LifecycleOtherOpen"
+    ],
+    [
+      12,
+      1,
+      "LifecycleAdoptNoJournal"
+    ],
+    [
+      13,
+      2,
+      "LifecycleAdopt"
+    ],
+    [
+      15,
+      14,
+      "LifecycleDelete"
+    ],
+    [
+      16,
+      15,
+      "LifecycleAcquireDelete"
+    ],
+    [
+      17,
+      18,
+      "LifecycleHide"
+    ],
+    [
+      18,
+      16,
+      "LifecycleRelease"
+    ],
+    [
+      19,
+      14,
+      "LifecycleDelete"
+    ],
+    [
+      20,
+      19,
+      "LifecycleAcquireDelete"
+    ],
+    [
+      21,
+      17,
+      "LifecycleOldRemove"
+    ],
+    [
+      21,
+      22,
+      "LifecycleHide"
+    ],
+    [
+      22,
+      20,
+      "LifecycleRelease"
+    ],
+    [
+      23,
+      12,
+      "LifecycleAcquireAdopt"
+    ],
+    [
+      23,
+      16,
+      "LifecycleNoJournal"
+    ],
+    [
+      23,
+      54,
+      "LifecycleOtherOpen"
+    ],
+    [
+      24,
+      17,
+      "LifecycleNoJournal"
+    ],
+    [
+      24,
+      25,
+      "LifecycleHide"
+    ],
+    [
+      25,
+      18,
+      "LifecycleNoJournal"
+    ],
+    [
+      25,
+      23,
+      "LifecycleRelease"
+    ],
+    [
+      26,
+      13,
+      "LifecycleAcquireAdopt"
+    ],
+    [
+      26,
+      56,
+      "LifecycleOtherOpen"
+    ],
+    [
+      27,
+      21,
+      "LifecycleAdoptUnavailable"
+    ],
+    [
+      27,
+      24,
+      "LifecycleOldRemove"
+    ],
+    [
+      27,
+      28,
+      "LifecycleHide"
+    ],
+    [
+      28,
+      22,
+      "LifecycleAdoptUnavailable"
+    ],
+    [
+      28,
+      26,
+      "LifecycleRelease"
+    ],
+    [
+      29,
+      34,
+      "LifecycleReleaseAdopt"
+    ],
+    [
+      30,
+      40,
+      "LifecycleReleaseAdopt"
+    ],
+    [
+      31,
+      41,
+      "LifecycleReleaseAdopt"
+    ],
+    [
+      33,
+      32,
+      "LifecycleDelete"
+    ],
+    [
+      34,
+      33,
+      "LifecycleAcquireDelete"
+    ],
+    [
+      35,
+      34,
+      "LifecycleOtherClose"
+    ],
+    [
+      35,
+      274,
+      "LifecycleDeleteUnavailable"
+    ],
+    [
+      38,
+      36,
+      "LifecycleDelete"
+    ],
+    [
+      39,
+      37,
+      "LifecycleDelete"
+    ],
+    [
+      40,
+      38,
+      "LifecycleAcquireDelete"
+    ],
+    [
+      41,
+      39,
+      "LifecycleAcquireDelete"
+    ],
+    [
+      42,
+      40,
+      "LifecycleOtherClose"
+    ],
+    [
+      42,
+      281,
+      "LifecycleDeleteUnavailable"
+    ],
+    [
+      43,
+      41,
+      "LifecycleOtherClose"
+    ],
+    [
+      43,
+      282,
+      "LifecycleDeleteUnavailable"
+    ],
+    [
+      44,
+      30,
+      "LifecycleAdoptNoJournal"
+    ],
+    [
+      45,
+      31,
+      "LifecycleAdopt"
+    ],
+    [
+      47,
+      46,
+      "LifecycleDelete"
+    ],
+    [
+      48,
+      47,
+      "LifecycleAcquireDelete"
+    ],
+    [
+      49,
+      48,
+      "LifecycleOtherClose"
+    ],
+    [
+      49,
+      286,
+      "LifecycleDeleteUnavailable"
+    ],
+    [
+      50,
+      46,
+      "LifecycleDelete"
+    ],
+    [
+      51,
+      50,
+      "LifecycleAcquireDelete"
+    ],
+    [
+      52,
+      51,
+      "LifecycleOtherClose"
+    ],
+    [
+      52,
+      289,
+      "LifecycleDeleteUnavailable"
+    ],
+    [
+      53,
+      44,
+      "LifecycleAcquireAdopt"
+    ],
+    [
+      53,
+      48,
+      "LifecycleNoJournal"
+    ],
+    [
+      54,
+      49,
+      "LifecycleNoJournal"
+    ],
+    [
+      54,
+      53,
+      "LifecycleOtherClose"
+    ],
+    [
+      55,
+      45,
+      "LifecycleAcquireAdopt"
+    ],
+    [
+      56,
+      52,
+      "LifecycleAdoptUnavailable"
+    ],
+    [
+      56,
+      55,
+      "LifecycleOtherClose"
+    ],
+    [
+      57,
+      62,
+      "LifecycleReleaseAdopt"
+    ],
+    [
+      58,
+      65,
+      "LifecycleReleaseAdopt"
+    ],
+    [
+      59,
+      68,
+      "LifecycleReleaseAdopt"
+    ],
+    [
+      61,
+      60,
+      "LifecycleDelete"
+    ],
+    [
+      62,
+      61,
+      "LifecycleAcquireDelete"
+    ],
+    [
+      62,
+      91,
+      "LifecycleOtherOpen"
+    ],
+    [
+      64,
+      63,
+      "LifecycleDelete"
+    ],
+    [
+      65,
+      64,
+      "LifecycleAcquireDelete"
+    ],
+    [
+      65,
+      95,
+      "LifecycleOtherOpen"
+    ],
+    [
+      67,
+      66,
+      "LifecycleDelete"
+    ],
+    [
+      68,
+      67,
+      "LifecycleAcquireDelete"
+    ],
+    [
+      68,
+      99,
+      "LifecycleOtherOpen"
+    ],
+    [
+      69,
+      57,
+      "LifecycleAdopt"
+    ],
+    [
+      70,
+      58,
+      "LifecycleAdopt"
+    ],
+    [
+      72,
+      73,
+      "LifecycleHide"
+    ],
+    [
+      73,
+      71,
+      "LifecycleRelease"
+    ],
+    [
+      74,
+      78,
+      "LifecycleDelete"
+    ],
+    [
+      75,
+      74,
+      "LifecycleAcquireDelete"
+    ],
+    [
+      76,
+      77,
+      "LifecycleHide"
+    ],
+    [
+      77,
+      75,
+      "LifecycleRelease"
+    ],
+    [
+      79,
+      69,
+      "LifecycleAcquireAdopt"
+    ],
+    [
+      79,
+      109,
+      "LifecycleOtherOpen"
+    ],
+    [
+      80,
+      72,
+      "LifecycleAdoptUnavailable"
+    ],
+    [
+      80,
+      81,
+      "LifecycleHide"
+    ],
+    [
+      81,
+      73,
+      "LifecycleAdoptUnavailable"
+    ],
+    [
+      81,
+      79,
+      "LifecycleRelease"
+    ],
+    [
+      82,
+      70,
+      "LifecycleAcquireAdopt"
+    ],
+    [
+      82,
+      111,
+      "LifecycleOtherOpen"
+    ],
+    [
+      83,
+      76,
+      "LifecycleAdoptUnavailable"
+    ],
+    [
+      83,
+      84,
+      "LifecycleHide"
+    ],
+    [
+      84,
+      77,
+      "LifecycleAdoptUnavailable"
+    ],
+    [
+      84,
+      82,
+      "LifecycleRelease"
+    ],
+    [
+      85,
+      90,
+      "LifecycleReleaseAdopt"
+    ],
+    [
+      86,
+      94,
+      "LifecycleReleaseAdopt"
+    ],
+    [
+      87,
+      98,
+      "LifecycleReleaseAdopt"
+    ],
+    [
+      89,
+      88,
+      "LifecycleDelete"
+    ],
+    [
+      90,
+      89,
+      "LifecycleAcquireDelete"
+    ],
+    [
+      91,
+      90,
+      "LifecycleOtherClose"
+    ],
+    [
+      91,
+      293,
+      "LifecycleDeleteUnavailable"
+    ],
+    [
+      93,
+      92,
+      "LifecycleDelete"
+    ],
+    [
+      94,
+      93,
+      "LifecycleAcquireDelete"
+    ],
+    [
+      95,
+      94,
+      "LifecycleOtherClose"
+    ],
+    [
+      95,
+      297,
+      "LifecycleDeleteUnavailable"
+    ],
+    [
+      97,
+      96,
+      "LifecycleDelete"
+    ],
+    [
+      98,
+      97,
+      "LifecycleAcquireDelete"
+    ],
+    [
+      99,
+      98,
+      "LifecycleOtherClose"
+    ],
+    [
+      99,
+      301,
+      "LifecycleDeleteUnavailable"
+    ],
+    [
+      100,
+      85,
+      "LifecycleAdopt"
+    ],
+    [
+      101,
+      86,
+      "LifecycleAdopt"
+    ],
+    [
+      103,
+      102,
+      "LifecycleOtherClose"
+    ],
+    [
+      104,
+      107,
+      "LifecycleDelete"
+    ],
+    [
+      105,
+      104,
+      "LifecycleAcquireDelete"
+    ],
+    [
+      106,
+      105,
+      "LifecycleOtherClose"
+    ],
+    [
+      106,
+      304,
+      "LifecycleDeleteUnavailable"
+    ],
+    [
+      108,
+      100,
+      "LifecycleAcquireAdopt"
+    ],
+    [
+      109,
+      103,
+      "LifecycleAdoptUnavailable"
+    ],
+    [
+      109,
+      108,
+      "LifecycleOtherClose"
+    ],
+    [
+      110,
+      101,
+      "LifecycleAcquireAdopt"
+    ],
+    [
+      111,
+      106,
+      "LifecycleAdoptUnavailable"
+    ],
+    [
+      111,
+      110,
+      "LifecycleOtherClose"
+    ],
+    [
+      112,
+      72,
+      "LifecycleWriteFails"
+    ],
+    [
+      112,
+      113,
+      "LifecycleHide"
+    ],
+    [
+      112,
+      253,
+      "LifecycleFinishHead"
+    ],
+    [
+      113,
+      73,
+      "LifecycleWriteFails"
+    ],
+    [
+      113,
+      254,
+      "LifecycleFinishHead"
+    ],
+    [
+      114,
+      80,
+      "LifecycleWriteFails"
+    ],
+    [
+      114,
+      112,
+      "LifecycleAdoptUnavailable"
+    ],
+    [
+      114,
+      115,
+      "LifecycleHide"
+    ],
+    [
+      114,
+      257,
+      "LifecycleFinishHead"
+    ],
+    [
+      115,
+      81,
+      "LifecycleWriteFails"
+    ],
+    [
+      115,
+      113,
+      "LifecycleAdoptUnavailable"
+    ],
+    [
+      115,
+      258,
+      "LifecycleFinishHead"
+    ],
+    [
+      116,
+      59,
+      "LifecycleReadHead"
+    ],
+    [
+      116,
+      119,
+      "LifecycleReleaseAdopt"
+    ],
+    [
+      117,
+      138,
+      "LifecycleReadHead"
+    ],
+    [
+      118,
+      67,
+      "LifecycleReadHead"
+    ],
+    [
+      118,
+      117,
+      "LifecycleDelete"
+    ],
+    [
+      119,
+      68,
+      "LifecycleReadHead"
+    ],
+    [
+      119,
+      118,
+      "LifecycleAcquireDelete"
+    ],
+    [
+      119,
+      131,
+      "LifecycleOtherOpen"
+    ],
+    [
+      120,
+      116,
+      "LifecycleAdopt"
+    ],
+    [
+      120,
+      141,
+      "LifecycleReadHead"
+    ],
+    [
+      121,
+      142,
+      "LifecycleReadHead"
+    ],
+    [
+      122,
+      123,
+      "LifecycleHide"
+    ],
+    [
+      122,
+      143,
+      "LifecycleReadHead"
+    ],
+    [
+      123,
+      121,
+      "LifecycleRelease"
+    ],
+    [
+      123,
+      144,
+      "LifecycleReadHead"
+    ],
+    [
+      124,
+      120,
+      "LifecycleAcquireAdopt"
+    ],
+    [
+      124,
+      136,
+      "LifecycleOtherOpen"
+    ],
+    [
+      124,
+      145,
+      "LifecycleReadHead"
+    ],
+    [
+      125,
+      122,
+      "LifecycleAdoptUnavailable"
+    ],
+    [
+      125,
+      126,
+      "LifecycleHide"
+    ],
+    [
+      125,
+      146,
+      "LifecycleReadHead"
+    ],
+    [
+      126,
+      123,
+      "LifecycleAdoptUnavailable"
+    ],
+    [
+      126,
+      124,
+      "LifecycleRelease"
+    ],
+    [
+      126,
+      147,
+      "LifecycleReadHead"
+    ],
+    [
+      127,
+      87,
+      "LifecycleReadHead"
+    ],
+    [
+      127,
+      130,
+      "LifecycleReleaseAdopt"
+    ],
+    [
+      128,
+      149,
+      "LifecycleReadHead"
+    ],
+    [
+      129,
+      97,
+      "LifecycleReadHead"
+    ],
+    [
+      129,
+      128,
+      "LifecycleDelete"
+    ],
+    [
+      130,
+      98,
+      "LifecycleReadHead"
+    ],
+    [
+      130,
+      129,
+      "LifecycleAcquireDelete"
+    ],
+    [
+      131,
+      99,
+      "LifecycleReadHead"
+    ],
+    [
+      131,
+      130,
+      "LifecycleOtherClose"
+    ],
+    [
+      131,
+      309,
+      "LifecycleDeleteUnavailable"
+    ],
+    [
+      132,
+      127,
+      "LifecycleAdopt"
+    ],
+    [
+      132,
+      153,
+      "LifecycleReadHead"
+    ],
+    [
+      133,
+      154,
+      "LifecycleReadHead"
+    ],
+    [
+      134,
+      133,
+      "LifecycleOtherClose"
+    ],
+    [
+      134,
+      155,
+      "LifecycleReadHead"
+    ],
+    [
+      135,
+      132,
+      "LifecycleAcquireAdopt"
+    ],
+    [
+      135,
+      156,
+      "LifecycleReadHead"
+    ],
+    [
+      136,
+      134,
+      "LifecycleAdoptUnavailable"
+    ],
+    [
+      136,
+      135,
+      "LifecycleOtherClose"
+    ],
+    [
+      136,
+      157,
+      "LifecycleReadHead"
+    ],
+    [
+      137,
+      140,
+      "LifecycleReleaseAdopt"
+    ],
+    [
+      139,
+      138,
+      "LifecycleDelete"
+    ],
+    [
+      140,
+      139,
+      "LifecycleAcquireDelete"
+    ],
+    [
+      140,
+      152,
+      "LifecycleOtherOpen"
+    ],
+    [
+      141,
+      137,
+      "LifecycleAdopt"
+    ],
+    [
+      143,
+      112,
+      "LifecycleStartHead"
+    ],
+    [
+      143,
+      144,
+      "LifecycleHide"
+    ],
+    [
+      144,
+      142,
+      "LifecycleRelease"
+    ],
+    [
+      145,
+      141,
+      "LifecycleAcquireAdopt"
+    ],
+    [
+      145,
+      157,
+      "LifecycleOtherOpen"
+    ],
+    [
+      146,
+      114,
+      "LifecycleStartHead"
+    ],
+    [
+      146,
+      143,
+      "LifecycleAdoptUnavailable"
+    ],
+    [
+      146,
+      147,
+      "LifecycleHide"
+    ],
+    [
+      147,
+      144,
+      "LifecycleAdoptUnavailable"
+    ],
+    [
+      147,
+      145,
+      "LifecycleRelease"
+    ],
+    [
+      148,
+      151,
+      "LifecycleReleaseAdopt"
+    ],
+    [
+      150,
+      149,
+      "LifecycleDelete"
+    ],
+    [
+      151,
+      150,
+      "LifecycleAcquireDelete"
+    ],
+    [
+      152,
+      151,
+      "LifecycleOtherClose"
+    ],
+    [
+      152,
+      313,
+      "LifecycleDeleteUnavailable"
+    ],
+    [
+      153,
+      148,
+      "LifecycleAdopt"
+    ],
+    [
+      155,
+      154,
+      "LifecycleOtherClose"
+    ],
+    [
+      156,
+      153,
+      "LifecycleAcquireAdopt"
+    ],
+    [
+      157,
+      155,
+      "LifecycleAdoptUnavailable"
+    ],
+    [
+      157,
+      156,
+      "LifecycleOtherClose"
+    ],
+    [
+      158,
+      162,
+      "LifecycleReleaseAdopt"
+    ],
+    [
+      159,
+      165,
+      "LifecycleReleaseAdopt"
+    ],
+    [
+      161,
+      160,
+      "LifecycleDelete"
+    ],
+    [
+      162,
+      161,
+      "LifecycleAcquireDelete"
+    ],
+    [
+      162,
+      180,
+      "LifecycleOtherOpen"
+    ],
+    [
+      164,
+      163,
+      "LifecycleDelete"
+    ],
+    [
+      165,
+      164,
+      "LifecycleAcquireDelete"
+    ],
+    [
+      165,
+      184,
+      "LifecycleOtherOpen"
+    ],
+    [
+      166,
+      158,
+      "LifecycleAdopt"
+    ],
+    [
+      167,
+      171,
+      "LifecycleDelete"
+    ],
+    [
+      168,
+      167,
+      "LifecycleAcquireDelete"
+    ],
+    [
+      169,
+      170,
+      "LifecycleHide"
+    ],
+    [
+      169,
+      192,
+      "LifecycleStartIndex"
+    ],
+    [
+      170,
+      168,
+      "LifecycleRelease"
+    ],
+    [
+      172,
+      166,
+      "LifecycleAcquireAdopt"
+    ],
+    [
+      172,
+      191,
+      "LifecycleOtherOpen"
+    ],
+    [
+      173,
+      169,
+      "LifecycleAdoptUnavailable"
+    ],
+    [
+      173,
+      174,
+      "LifecycleHide"
+    ],
+    [
+      173,
+      194,
+      "LifecycleStartIndex"
+    ],
+    [
+      174,
+      170,
+      "LifecycleAdoptUnavailable"
+    ],
+    [
+      174,
+      172,
+      "LifecycleRelease"
+    ],
+    [
+      175,
+      179,
+      "LifecycleReleaseAdopt"
+    ],
+    [
+      176,
+      183,
+      "LifecycleReleaseAdopt"
+    ],
+    [
+      178,
+      177,
+      "LifecycleDelete"
+    ],
+    [
+      179,
+      178,
+      "LifecycleAcquireDelete"
+    ],
+    [
+      180,
+      179,
+      "LifecycleOtherClose"
+    ],
+    [
+      180,
+      317,
+      "LifecycleDeleteUnavailable"
+    ],
+    [
+      182,
+      181,
+      "LifecycleDelete"
+    ],
+    [
+      183,
+      182,
+      "LifecycleAcquireDelete"
+    ],
+    [
+      184,
+      183,
+      "LifecycleOtherClose"
+    ],
+    [
+      184,
+      321,
+      "LifecycleDeleteUnavailable"
+    ],
+    [
+      185,
+      175,
+      "LifecycleAdopt"
+    ],
+    [
+      186,
+      189,
+      "LifecycleDelete"
+    ],
+    [
+      187,
+      186,
+      "LifecycleAcquireDelete"
+    ],
+    [
+      188,
+      187,
+      "LifecycleOtherClose"
+    ],
+    [
+      188,
+      324,
+      "LifecycleDeleteUnavailable"
+    ],
+    [
+      190,
+      185,
+      "LifecycleAcquireAdopt"
+    ],
+    [
+      191,
+      188,
+      "LifecycleAdoptUnavailable"
+    ],
+    [
+      191,
+      190,
+      "LifecycleOtherClose"
+    ],
+    [
+      192,
+      21,
+      "LifecycleFinishIndex"
+    ],
+    [
+      192,
+      76,
+      "LifecycleWriteFails"
+    ],
+    [
+      192,
+      193,
+      "LifecycleHide"
+    ],
+    [
+      193,
+      22,
+      "LifecycleFinishIndex"
+    ],
+    [
+      193,
+      77,
+      "LifecycleWriteFails"
+    ],
+    [
+      194,
+      27,
+      "LifecycleFinishIndex"
+    ],
+    [
+      194,
+      83,
+      "LifecycleWriteFails"
+    ],
+    [
+      194,
+      192,
+      "LifecycleAdoptUnavailable"
+    ],
+    [
+      194,
+      195,
+      "LifecycleHide"
+    ],
+    [
+      195,
+      28,
+      "LifecycleFinishIndex"
+    ],
+    [
+      195,
+      84,
+      "LifecycleWriteFails"
+    ],
+    [
+      195,
+      193,
+      "LifecycleAdoptUnavailable"
+    ],
+    [
+      196,
+      0,
+      "LifecycleReadIndex"
+    ],
+    [
+      196,
+      199,
+      "LifecycleReleaseAdopt"
+    ],
+    [
+      197,
+      222,
+      "LifecycleReadIndex"
+    ],
+    [
+      198,
+      4,
+      "LifecycleReadIndex"
+    ],
+    [
+      198,
+      197,
+      "LifecycleDelete"
+    ],
+    [
+      199,
+      5,
+      "LifecycleReadIndex"
+    ],
+    [
+      199,
+      198,
+      "LifecycleAcquireDelete"
+    ],
+    [
+      199,
+      213,
+      "LifecycleOtherOpen"
+    ],
+    [
+      200,
+      196,
+      "LifecycleAdopt"
+    ],
+    [
+      200,
+      225,
+      "LifecycleReadIndex"
+    ],
+    [
+      201,
+      205,
+      "LifecycleDelete"
+    ],
+    [
+      201,
+      226,
+      "LifecycleReadIndex"
+    ],
+    [
+      202,
+      201,
+      "LifecycleAcquireDelete"
+    ],
+    [
+      202,
+      227,
+      "LifecycleReadIndex"
+    ],
+    [
+      203,
+      204,
+      "LifecycleHide"
+    ],
+    [
+      203,
+      228,
+      "LifecycleReadIndex"
+    ],
+    [
+      204,
+      202,
+      "LifecycleRelease"
+    ],
+    [
+      204,
+      229,
+      "LifecycleReadIndex"
+    ],
+    [
+      205,
+      230,
+      "LifecycleReadIndex"
+    ],
+    [
+      206,
+      200,
+      "LifecycleAcquireAdopt"
+    ],
+    [
+      206,
+      220,
+      "LifecycleOtherOpen"
+    ],
+    [
+      206,
+      231,
+      "LifecycleReadIndex"
+    ],
+    [
+      207,
+      203,
+      "LifecycleAdoptUnavailable"
+    ],
+    [
+      207,
+      208,
+      "LifecycleHide"
+    ],
+    [
+      207,
+      232,
+      "LifecycleReadIndex"
+    ],
+    [
+      208,
+      204,
+      "LifecycleAdoptUnavailable"
+    ],
+    [
+      208,
+      206,
+      "LifecycleRelease"
+    ],
+    [
+      208,
+      233,
+      "LifecycleReadIndex"
+    ],
+    [
+      209,
+      29,
+      "LifecycleReadIndex"
+    ],
+    [
+      209,
+      212,
+      "LifecycleReleaseAdopt"
+    ],
+    [
+      210,
+      235,
+      "LifecycleReadIndex"
+    ],
+    [
+      211,
+      33,
+      "LifecycleReadIndex"
+    ],
+    [
+      211,
+      210,
+      "LifecycleDelete"
+    ],
+    [
+      212,
+      34,
+      "LifecycleReadIndex"
+    ],
+    [
+      212,
+      211,
+      "LifecycleAcquireDelete"
+    ],
+    [
+      213,
+      35,
+      "LifecycleReadIndex"
+    ],
+    [
+      213,
+      212,
+      "LifecycleOtherClose"
+    ],
+    [
+      213,
+      329,
+      "LifecycleDeleteUnavailable"
+    ],
+    [
+      214,
+      209,
+      "LifecycleAdopt"
+    ],
+    [
+      214,
+      239,
+      "LifecycleReadIndex"
+    ],
+    [
+      215,
+      218,
+      "LifecycleDelete"
+    ],
+    [
+      215,
+      240,
+      "LifecycleReadIndex"
+    ],
+    [
+      216,
+      215,
+      "LifecycleAcquireDelete"
+    ],
+    [
+      216,
+      241,
+      "LifecycleReadIndex"
+    ],
+    [
+      217,
+      216,
+      "LifecycleOtherClose"
+    ],
+    [
+      217,
+      242,
+      "LifecycleReadIndex"
+    ],
+    [
+      217,
+      332,
+      "LifecycleDeleteUnavailable"
+    ],
+    [
+      218,
+      243,
+      "LifecycleReadIndex"
+    ],
+    [
+      219,
+      214,
+      "LifecycleAcquireAdopt"
+    ],
+    [
+      219,
+      244,
+      "LifecycleReadIndex"
+    ],
+    [
+      220,
+      217,
+      "LifecycleAdoptUnavailable"
+    ],
+    [
+      220,
+      219,
+      "LifecycleOtherClose"
+    ],
+    [
+      220,
+      245,
+      "LifecycleReadIndex"
+    ],
+    [
+      221,
+      159,
+      "LifecycleReadIndexForWrite"
+    ],
+    [
+      221,
+      224,
+      "LifecycleReleaseAdopt"
+    ],
+    [
+      222,
+      160,
+      "LifecycleReadIndexForWrite"
+    ],
+    [
+      223,
+      164,
+      "LifecycleReadIndexForWrite"
+    ],
+    [
+      223,
+      222,
+      "LifecycleDelete"
+    ],
+    [
+      224,
+      165,
+      "LifecycleReadIndexForWrite"
+    ],
+    [
+      224,
+      223,
+      "LifecycleAcquireDelete"
+    ],
+    [
+      224,
+      238,
+      "LifecycleOtherOpen"
+    ],
+    [
+      225,
+      166,
+      "LifecycleReadIndexForWrite"
+    ],
+    [
+      225,
+      221,
+      "LifecycleAdopt"
+    ],
+    [
+      226,
+      167,
+      "LifecycleReadIndexForWrite"
+    ],
+    [
+      226,
+      230,
+      "LifecycleDelete"
+    ],
+    [
+      227,
+      168,
+      "LifecycleReadIndexForWrite"
+    ],
+    [
+      227,
+      226,
+      "LifecycleAcquireDelete"
+    ],
+    [
+      228,
+      169,
+      "LifecycleReadIndexForWrite"
+    ],
+    [
+      228,
+      229,
+      "LifecycleHide"
+    ],
+    [
+      229,
+      170,
+      "LifecycleReadIndexForWrite"
+    ],
+    [
+      229,
+      227,
+      "LifecycleRelease"
+    ],
+    [
+      230,
+      171,
+      "LifecycleReadIndexForWrite"
+    ],
+    [
+      231,
+      172,
+      "LifecycleReadIndexForWrite"
+    ],
+    [
+      231,
+      225,
+      "LifecycleAcquireAdopt"
+    ],
+    [
+      231,
+      245,
+      "LifecycleOtherOpen"
+    ],
+    [
+      232,
+      173,
+      "LifecycleReadIndexForWrite"
+    ],
+    [
+      232,
+      228,
+      "LifecycleAdoptUnavailable"
+    ],
+    [
+      232,
+      233,
+      "LifecycleHide"
+    ],
+    [
+      233,
+      174,
+      "LifecycleReadIndexForWrite"
+    ],
+    [
+      233,
+      229,
+      "LifecycleAdoptUnavailable"
+    ],
+    [
+      233,
+      231,
+      "LifecycleRelease"
+    ],
+    [
+      234,
+      176,
+      "LifecycleReadIndexForWrite"
+    ],
+    [
+      234,
+      237,
+      "LifecycleReleaseAdopt"
+    ],
+    [
+      235,
+      177,
+      "LifecycleReadIndexForWrite"
+    ],
+    [
+      236,
+      182,
+      "LifecycleReadIndexForWrite"
+    ],
+    [
+      236,
+      235,
+      "LifecycleDelete"
+    ],
+    [
+      237,
+      183,
+      "LifecycleReadIndexForWrite"
+    ],
+    [
+      237,
+      236,
+      "LifecycleAcquireDelete"
+    ],
+    [
+      238,
+      184,
+      "LifecycleReadIndexForWrite"
+    ],
+    [
+      238,
+      237,
+      "LifecycleOtherClose"
+    ],
+    [
+      238,
+      337,
+      "LifecycleDeleteUnavailable"
+    ],
+    [
+      239,
+      185,
+      "LifecycleReadIndexForWrite"
+    ],
+    [
+      239,
+      234,
+      "LifecycleAdopt"
+    ],
+    [
+      240,
+      186,
+      "LifecycleReadIndexForWrite"
+    ],
+    [
+      240,
+      243,
+      "LifecycleDelete"
+    ],
+    [
+      241,
+      187,
+      "LifecycleReadIndexForWrite"
+    ],
+    [
+      241,
+      240,
+      "LifecycleAcquireDelete"
+    ],
+    [
+      242,
+      188,
+      "LifecycleReadIndexForWrite"
+    ],
+    [
+      242,
+      241,
+      "LifecycleOtherClose"
+    ],
+    [
+      242,
+      340,
+      "LifecycleDeleteUnavailable"
+    ],
+    [
+      243,
+      189,
+      "LifecycleReadIndexForWrite"
+    ],
+    [
+      244,
+      190,
+      "LifecycleReadIndexForWrite"
+    ],
+    [
+      244,
+      239,
+      "LifecycleAcquireAdopt"
+    ],
+    [
+      245,
+      191,
+      "LifecycleReadIndexForWrite"
+    ],
+    [
+      245,
+      242,
+      "LifecycleAdoptUnavailable"
+    ],
+    [
+      245,
+      244,
+      "LifecycleOtherClose"
+    ],
+    [
+      246,
+      196,
+      "LifecycleStartIndexRead"
+    ],
+    [
+      246,
+      249,
+      "LifecycleReleaseAdopt"
+    ],
+    [
+      247,
+      197,
+      "LifecycleStartIndexRead"
+    ],
+    [
+      248,
+      198,
+      "LifecycleStartIndexRead"
+    ],
+    [
+      248,
+      247,
+      "LifecycleDelete"
+    ],
+    [
+      249,
+      199,
+      "LifecycleStartIndexRead"
+    ],
+    [
+      249,
+      248,
+      "LifecycleAcquireDelete"
+    ],
+    [
+      249,
+      263,
+      "LifecycleOtherOpen"
+    ],
+    [
+      250,
+      200,
+      "LifecycleStartIndexRead"
+    ],
+    [
+      250,
+      246,
+      "LifecycleAdopt"
+    ],
+    [
+      251,
+      201,
+      "LifecycleStartIndexRead"
+    ],
+    [
+      251,
+      255,
+      "LifecycleDelete"
+    ],
+    [
+      252,
+      202,
+      "LifecycleStartIndexRead"
+    ],
+    [
+      252,
+      251,
+      "LifecycleAcquireDelete"
+    ],
+    [
+      253,
+      203,
+      "LifecycleStartIndexRead"
+    ],
+    [
+      253,
+      254,
+      "LifecycleHide"
+    ],
+    [
+      254,
+      204,
+      "LifecycleStartIndexRead"
+    ],
+    [
+      254,
+      252,
+      "LifecycleRelease"
+    ],
+    [
+      255,
+      205,
+      "LifecycleStartIndexRead"
+    ],
+    [
+      256,
+      206,
+      "LifecycleStartIndexRead"
+    ],
+    [
+      256,
+      250,
+      "LifecycleAcquireAdopt"
+    ],
+    [
+      256,
+      270,
+      "LifecycleOtherOpen"
+    ],
+    [
+      257,
+      207,
+      "LifecycleStartIndexRead"
+    ],
+    [
+      257,
+      253,
+      "LifecycleAdoptUnavailable"
+    ],
+    [
+      257,
+      258,
+      "LifecycleHide"
+    ],
+    [
+      258,
+      208,
+      "LifecycleStartIndexRead"
+    ],
+    [
+      258,
+      254,
+      "LifecycleAdoptUnavailable"
+    ],
+    [
+      258,
+      256,
+      "LifecycleRelease"
+    ],
+    [
+      259,
+      209,
+      "LifecycleStartIndexRead"
+    ],
+    [
+      259,
+      262,
+      "LifecycleReleaseAdopt"
+    ],
+    [
+      260,
+      210,
+      "LifecycleStartIndexRead"
+    ],
+    [
+      261,
+      211,
+      "LifecycleStartIndexRead"
+    ],
+    [
+      261,
+      260,
+      "LifecycleDelete"
+    ],
+    [
+      262,
+      212,
+      "LifecycleStartIndexRead"
+    ],
+    [
+      262,
+      261,
+      "LifecycleAcquireDelete"
+    ],
+    [
+      263,
+      213,
+      "LifecycleStartIndexRead"
+    ],
+    [
+      263,
+      262,
+      "LifecycleOtherClose"
+    ],
+    [
+      263,
+      345,
+      "LifecycleDeleteUnavailable"
+    ],
+    [
+      264,
+      214,
+      "LifecycleStartIndexRead"
+    ],
+    [
+      264,
+      259,
+      "LifecycleAdopt"
+    ],
+    [
+      265,
+      215,
+      "LifecycleStartIndexRead"
+    ],
+    [
+      265,
+      268,
+      "LifecycleDelete"
+    ],
+    [
+      266,
+      216,
+      "LifecycleStartIndexRead"
+    ],
+    [
+      266,
+      265,
+      "LifecycleAcquireDelete"
+    ],
+    [
+      267,
+      217,
+      "LifecycleStartIndexRead"
+    ],
+    [
+      267,
+      266,
+      "LifecycleOtherClose"
+    ],
+    [
+      267,
+      348,
+      "LifecycleDeleteUnavailable"
+    ],
+    [
+      268,
+      218,
+      "LifecycleStartIndexRead"
+    ],
+    [
+      269,
+      219,
+      "LifecycleStartIndexRead"
+    ],
+    [
+      269,
+      264,
+      "LifecycleAcquireAdopt"
+    ],
+    [
+      270,
+      220,
+      "LifecycleStartIndexRead"
+    ],
+    [
+      270,
+      267,
+      "LifecycleAdoptUnavailable"
+    ],
+    [
+      270,
+      269,
+      "LifecycleOtherClose"
+    ],
+    [
+      272,
+      271,
+      "LifecycleDelete"
+    ],
+    [
+      273,
+      272,
+      "LifecycleAcquireDelete"
+    ],
+    [
+      274,
+      273,
+      "LifecycleOtherClose"
+    ],
+    [
+      277,
+      275,
+      "LifecycleDelete"
+    ],
+    [
+      278,
+      276,
+      "LifecycleDelete"
+    ],
+    [
+      279,
+      277,
+      "LifecycleAcquireDelete"
+    ],
+    [
+      280,
+      278,
+      "LifecycleAcquireDelete"
+    ],
+    [
+      281,
+      279,
+      "LifecycleOtherClose"
+    ],
+    [
+      282,
+      280,
+      "LifecycleOtherClose"
+    ],
+    [
+      284,
+      283,
+      "LifecycleDelete"
+    ],
+    [
+      285,
+      284,
+      "LifecycleAcquireDelete"
+    ],
+    [
+      286,
+      285,
+      "LifecycleOtherClose"
+    ],
+    [
+      287,
+      283,
+      "LifecycleDelete"
+    ],
+    [
+      288,
+      287,
+      "LifecycleAcquireDelete"
+    ],
+    [
+      289,
+      288,
+      "LifecycleOtherClose"
+    ],
+    [
+      291,
+      290,
+      "LifecycleDelete"
+    ],
+    [
+      292,
+      291,
+      "LifecycleAcquireDelete"
+    ],
+    [
+      293,
+      292,
+      "LifecycleOtherClose"
+    ],
+    [
+      295,
+      294,
+      "LifecycleDelete"
+    ],
+    [
+      296,
+      295,
+      "LifecycleAcquireDelete"
+    ],
+    [
+      297,
+      296,
+      "LifecycleOtherClose"
+    ],
+    [
+      299,
+      298,
+      "LifecycleDelete"
+    ],
+    [
+      300,
+      299,
+      "LifecycleAcquireDelete"
+    ],
+    [
+      301,
+      300,
+      "LifecycleOtherClose"
+    ],
+    [
+      302,
+      305,
+      "LifecycleDelete"
+    ],
+    [
+      303,
+      302,
+      "LifecycleAcquireDelete"
+    ],
+    [
+      304,
+      303,
+      "LifecycleOtherClose"
+    ],
+    [
+      306,
+      310,
+      "LifecycleReadHead"
+    ],
+    [
+      307,
+      299,
+      "LifecycleReadHead"
+    ],
+    [
+      307,
+      306,
+      "LifecycleDelete"
+    ],
+    [
+      308,
+      300,
+      "LifecycleReadHead"
+    ],
+    [
+      308,
+      307,
+      "LifecycleAcquireDelete"
+    ],
+    [
+      309,
+      301,
+      "LifecycleReadHead"
+    ],
+    [
+      309,
+      308,
+      "LifecycleOtherClose"
+    ],
+    [
+      311,
+      310,
+      "LifecycleDelete"
+    ],
+    [
+      312,
+      311,
+      "LifecycleAcquireDelete"
+    ],
+    [
+      313,
+      312,
+      "LifecycleOtherClose"
+    ],
+    [
+      315,
+      314,
+      "LifecycleDelete"
+    ],
+    [
+      316,
+      315,
+      "LifecycleAcquireDelete"
+    ],
+    [
+      317,
+      316,
+      "LifecycleOtherClose"
+    ],
+    [
+      319,
+      318,
+      "LifecycleDelete"
+    ],
+    [
+      320,
+      319,
+      "LifecycleAcquireDelete"
+    ],
+    [
+      321,
+      320,
+      "LifecycleOtherClose"
+    ],
+    [
+      322,
+      325,
+      "LifecycleDelete"
+    ],
+    [
+      323,
+      322,
+      "LifecycleAcquireDelete"
+    ],
+    [
+      324,
+      323,
+      "LifecycleOtherClose"
+    ],
+    [
+      326,
+      334,
+      "LifecycleReadIndex"
+    ],
+    [
+      327,
+      272,
+      "LifecycleReadIndex"
+    ],
+    [
+      327,
+      326,
+      "LifecycleDelete"
+    ],
+    [
+      328,
+      273,
+      "LifecycleReadIndex"
+    ],
+    [
+      328,
+      327,
+      "LifecycleAcquireDelete"
+    ],
+    [
+      329,
+      274,
+      "LifecycleReadIndex"
+    ],
+    [
+      329,
+      328,
+      "LifecycleOtherClose"
+    ],
+    [
+      330,
+      333,
+      "LifecycleDelete"
+    ],
+    [
+      330,
+      338,
+      "LifecycleReadIndex"
+    ],
+    [
+      331,
+      330,
+      "LifecycleAcquireDelete"
+    ],
+    [
+      331,
+      339,
+      "LifecycleReadIndex"
+    ],
+    [
+      332,
+      331,
+      "LifecycleOtherClose"
+    ],
+    [
+      332,
+      340,
+      "LifecycleReadIndex"
+    ],
+    [
+      333,
+      341,
+      "LifecycleReadIndex"
+    ],
+    [
+      334,
+      314,
+      "LifecycleReadIndexForWrite"
+    ],
+    [
+      335,
+      319,
+      "LifecycleReadIndexForWrite"
+    ],
+    [
+      335,
+      334,
+      "LifecycleDelete"
+    ],
+    [
+      336,
+      320,
+      "LifecycleReadIndexForWrite"
+    ],
+    [
+      336,
+      335,
+      "LifecycleAcquireDelete"
+    ],
+    [
+      337,
+      321,
+      "LifecycleReadIndexForWrite"
+    ],
+    [
+      337,
+      336,
+      "LifecycleOtherClose"
+    ],
+    [
+      338,
+      322,
+      "LifecycleReadIndexForWrite"
+    ],
+    [
+      338,
+      341,
+      "LifecycleDelete"
+    ],
+    [
+      339,
+      323,
+      "LifecycleReadIndexForWrite"
+    ],
+    [
+      339,
+      338,
+      "LifecycleAcquireDelete"
+    ],
+    [
+      340,
+      324,
+      "LifecycleReadIndexForWrite"
+    ],
+    [
+      340,
+      339,
+      "LifecycleOtherClose"
+    ],
+    [
+      341,
+      325,
+      "LifecycleReadIndexForWrite"
+    ],
+    [
+      342,
+      326,
+      "LifecycleStartIndexRead"
+    ],
+    [
+      343,
+      327,
+      "LifecycleStartIndexRead"
+    ],
+    [
+      343,
+      342,
+      "LifecycleDelete"
+    ],
+    [
+      344,
+      328,
+      "LifecycleStartIndexRead"
+    ],
+    [
+      344,
+      343,
+      "LifecycleAcquireDelete"
+    ],
+    [
+      345,
+      329,
+      "LifecycleStartIndexRead"
+    ],
+    [
+      345,
+      344,
+      "LifecycleOtherClose"
+    ],
+    [
+      346,
+      330,
+      "LifecycleStartIndexRead"
+    ],
+    [
+      346,
+      349,
+      "LifecycleDelete"
+    ],
+    [
+      347,
+      331,
+      "LifecycleStartIndexRead"
+    ],
+    [
+      347,
+      346,
+      "LifecycleAcquireDelete"
+    ],
+    [
+      348,
+      332,
+      "LifecycleStartIndexRead"
+    ],
+    [
+      348,
+      347,
+      "LifecycleOtherClose"
+    ],
+    [
+      349,
+      333,
+      "LifecycleStartIndexRead"
+    ]
+  ]
+}
