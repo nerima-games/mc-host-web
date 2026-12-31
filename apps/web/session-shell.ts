@@ -62,6 +62,7 @@ export const startHost = (
     let reloadTitle = false
     let visitStarted = false
     let deadline: { readonly promise: Promise<false>; readonly timer: number } | undefined
+    const isClosing = (): boolean => phase === 'closing'
     const beginDeadline = (): Promise<false> => {
       if (deadline !== undefined) return deadline.promise
       let timer = 0
@@ -215,7 +216,7 @@ export const startHost = (
       try { await thisBoot } catch (error: unknown) {
         if (!current.signal.aborted && !invalidated) throw error
       } finally {
-        if (phase !== 'closing') clearDeadline()
+        if (!isClosing()) clearDeadline()
         if (booting === thisBoot) booting = undefined
         if (controller === current) controller = undefined
       }
