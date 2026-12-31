@@ -45,7 +45,15 @@ test('shows particles, hit-stop, an arrow tracer and the damage direction', { ta
   await start(page)
   await takePointer(page)
 
-  await callQa(page, 'gameplay.seedMeleeDropEncounter')
+  const encounter = await callQa<{ readonly entities: readonly { readonly id: string; readonly kind: string }[] }>(page, 'gameplay.spawnFullHealthEnderman')
+  const target = encounter.entities.find(({ kind }) => kind === 'enderman')
+  if (target === undefined) throw new Error('missing melee target')
+  await waitForSimulationProgress(
+    page,
+    () => callQaWithFrames<{ readonly renderedEntities: readonly { readonly id: string }[] }>(page, 'gameplay.snapshot'),
+    ({ renderedEntities }) => renderedEntities.some(({ id }) => id === target.id),
+    { description: 'melee target is rendered' },
+  )
   const beforeMelee = await feedback(page)
   await page.mouse.down({ button: 'left' })
   await page.waitForTimeout(250)

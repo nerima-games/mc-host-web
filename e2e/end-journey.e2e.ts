@@ -29,6 +29,7 @@ type EntitySnapshot = {
   readonly kind: string
   readonly healthPoints: number
   readonly item?: string
+  readonly count?: number
 }
 
 type RenderedEntitySnapshot = {
@@ -218,14 +219,24 @@ const collectMobDrop = async (
       (await snapshot(page)).vitals.totalExperience
     )).toBeGreaterThan(experienceBeforeKill)
 
-    const beforePickup = itemCount(await snapshot(page), item)
-    if ((await snapshot(page)).entities.some((entity) => entity.kind === 'dropped_item' && entity.item === item)) {
-      await callQa(page, 'gameplay.targetNearestDroppedItem')
-      await expect.poll(async () => itemCount(await snapshot(page), item)).toBeGreaterThan(beforePickup)
+    const beforePickup = await snapshot(page)
+    const drops = beforePickup.entities.filter((entity) => entity.kind === 'dropped_item' && entity.item === item)
+    const expectedCount = drops.reduce((total, drop) => {
+      if (drop.count === undefined) throw new Error(`missing count for dropped ${item}`)
+      return total + drop.count
+    }, itemCount(beforePickup, item))
+    if (drops.length > 0) {
+      try {
+        await callQa(page, 'gameplay.targetNearestDroppedItem')
+      } catch (error) {
+        if (!(error instanceof Error && error.message.includes('no dropped item found'))) throw error
+      }
     }
+    await expect.poll(async () => itemCount(await snapshot(page), item)).toBe(expectedCount)
   }
 
   const collected = itemCount(await snapshot(page), item)
+  if (collected >= required) return
   throw new Error(
     `failed to collect ${String(required)} ${item} from ${String(required * 8)} full-health ${mob} encounters; collected ${String(collected)}`,
   )
@@ -251,8 +262,10 @@ test('completes and persists a survival End journey without progression-state se
   }
   await grantPointerLock(page)
 
+  expect(itemCount(await snapshot(page), 'ender_pearl')).toBe(0)
   await collectMobDrop(page, canvas, 'enderman', 'ender_pearl', EYES_REQUIRED)
   const rodsRequired = Math.ceil(EYES_REQUIRED / 2)
+  expect(itemCount(await snapshot(page), 'blaze_rod')).toBe(0)
   await collectMobDrop(page, canvas, 'blaze', 'blaze_rod', rodsRequired)
 
   await callQa(page, 'gameplay.enterCraftingRefuge')
@@ -346,6 +359,7 @@ test('completes and persists a survival End journey without progression-state se
     entity.kind === 'dropped_item' && entity.item === 'eye_of_ender'
   ))).toBe(false)
 
+  expect((await snapshot(page)).end.portalComplete).toBe(false)
   for (let frame = 0; frame < 12; frame += 1) {
     if ((await snapshot(page)).end.portalComplete) break
     const eyesBeforeInsert = itemCount(await snapshot(page), 'eye_of_ender')

@@ -6,6 +6,9 @@ import { startGameSession } from './helpers/session'
 import { waitForSimulationProgress } from './helpers/simulation-wait'
 
 type GameplaySnapshot = Readonly<{
+  dead: boolean
+  shieldRaised: boolean
+  shieldUseHeld: boolean
   environmentalContact: Readonly<{ simulationElapsedSecs: number }>
   vitals: Readonly<{ healthPoints: number }>
   inventory: Readonly<{
@@ -164,6 +167,33 @@ for (const [name, interrupt] of lowersShield) {
     await page.mouse.up({ button: 'right' })
   })
 }
+
+test('death lowers the shield until the button is pressed again', { tag: '@ledger:combat/shield' }, async ({ page }) => {
+  await startHoldingShield(page)
+  await page.mouse.down({ button: 'right' })
+  expectBlocked(await takeHit(page, 'front', 'a hit on the raised shield'))
+  await expect.poll(async () => (await callQa<GameplaySnapshot>(page, 'gameplay.snapshot')).shieldRaised).toBe(true)
+  await expect.poll(async () => (await callQa<GameplaySnapshot>(page, 'gameplay.snapshot')).shieldUseHeld).toBe(true)
+
+  for (let hit = 0; hit < 5; hit += 1) await callQa(page, 'gameplay.damage')
+  await expect.poll(async () => (await callQa<GameplaySnapshot>(page, 'gameplay.snapshot')).dead).toBe(true)
+  await expect.poll(async () => (await callQa<GameplaySnapshot>(page, 'gameplay.snapshot')).shieldRaised).toBe(false)
+  await expect.poll(async () => (await callQa<GameplaySnapshot>(page, 'gameplay.snapshot')).shieldUseHeld).toBe(false)
+  await callQa(page, 'gameplay.respawn')
+  await callQa(page, SCENE, 'equip-shield')
+  await takePointer(page)
+  await expect.poll(async () => shieldDurability(await callQa<GameplaySnapshot>(page, 'gameplay.snapshot'))).toBe(SHIELD_DURABILITY)
+  expectUnblocked(await takeHit(page, 'front', 'a hit after death while the button remains held'))
+
+  expect((await callQa<GameplaySnapshot>(page, 'gameplay.snapshot')).inventory.slots[8]).toBeNull()
+  await page.keyboard.press('Digit9')
+  await page.mouse.up({ button: 'right' })
+  await settle(page)
+  await page.mouse.down({ button: 'right' })
+  await expect.poll(async () => (await callQa<GameplaySnapshot>(page, 'gameplay.snapshot')).shieldRaised).toBe(true)
+  expectBlocked(await takeHit(page, 'front', 'a hit after pressing again'))
+  await page.mouse.up({ button: 'right' })
+})
 
 test('loses the shield for five seconds after blocking an axe', { tag: '@ledger:combat/shield' }, async ({ page }) => {
   await startHoldingShield(page)
