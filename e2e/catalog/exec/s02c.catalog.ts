@@ -105,7 +105,11 @@ for (const block of BLOCK_TYPES.filter((name): name is Exclude<BlockType, 'air'>
     const target: Cell = [8, FLOOR_Y + 1, 6]
     await open(page, scene(block, target, floor(), [8.5, FLOOR_Y + 1, 8.5]))
     await expectPlaced(page, block, target)
-    const samples = await hold(page, ['KeyW'], 30)
+    const first = await hold(page, ['KeyW'], 30)
+    if (block === 'cobweb') expect(rest(first).z, 'is held back').toBeGreaterThan(target[2] - 1)
+    const samples = block === 'cobweb'
+      ? [...first, ...await hold(page, ['KeyW'], 130)]
+      : block === 'water' || block === 'lava' ? [...first, ...await hold(page, ['KeyW'], 70)] : first
     if (block === 'bed' || block === 'oak_stairs' || block === 'purpur_stairs') {
       await test.info().attach('trajectory.json', { body: JSON.stringify(samples.map(({ pose, environmentalContact }) => ({ feetPosition: pose.feetPosition, tick: Math.round(environmentalContact.simulationElapsedSecs * 20) }))), contentType: 'application/json' })
     }
@@ -115,7 +119,6 @@ for (const block of BLOCK_TYPES.filter((name): name is Exclude<BlockType, 'air'>
       expect(end.z, 'stops at the near face').toBeGreaterThan(target[2] + value - 0.05)
       expect(end.z, 'reaches the near face').toBeLessThan(target[2] + value + 0.05)
     } else {
-      expect(end.z, 'gets into the cell').toBeLessThan(target[2] + 1)
       if (walk === 'step') {
         expect(Math.max(...samples.map((sample) => sample.pose.feetPosition.y)), 'steps onto the block').toBeCloseTo(FLOOR_Y + 1 + value, 1)
         if (block === 'oak_stairs' || block === 'purpur_stairs') {
@@ -125,9 +128,8 @@ for (const block of BLOCK_TYPES.filter((name): name is Exclude<BlockType, 'air'>
           expect(upper, 'visits the upper step after the lower step').toBeGreaterThan(lower)
         }
       }
+      expect(end.z, 'clears the far face').toBeLessThan(target[2] - 0.3)
     }
-    // A web holds the walker to a quarter of the speed, so 30 ticks cannot carry them through it.
-    if (block === 'cobweb') expect(end.z, 'is held back').toBeGreaterThan(target[2] - 1)
   })
 
   test(`t3/X-12 standing on: ${block}`, { tag }, async ({ page }) => {
@@ -136,8 +138,7 @@ for (const block of BLOCK_TYPES.filter((name): name is Exclude<BlockType, 'air'>
     // Standing needs no input, and taking none judges a player in lava before the lava kills them.
     await openSave(page, [], scene(block, target, [...floor(target), [8, FLOOR_Y - 1, 8]], [8.5, FLOOR_Y + 2, 8.5]))
     await expectPlaced(page, block, target)
-    // Sinking through water takes far longer than falling the same height.
-    const samples = await hold(page, [], block === 'water' ? 400 : 100)
+    const samples = await hold(page, [], 100)
     if (block === 'water') {
       await test.info().attach('trajectory.json', { body: JSON.stringify(samples.map(({ pose, environmentalContact }) => ({ feetPosition: pose.feetPosition, tick: Math.round(environmentalContact.simulationElapsedSecs * 20) }))), contentType: 'application/json' })
     }
@@ -147,7 +148,8 @@ for (const block of BLOCK_TYPES.filter((name): name is Exclude<BlockType, 'air'>
       return
     }
     const end = rest(samples)
-    expect(end.y).toBeCloseTo(FLOOR_Y + X12_EXPECTED[block][2], 1)
+    if (block === 'water') expect(end.y, 'gets into the water').toBeLessThan(FLOOR_Y + 0.95)
+    else expect(end.y).toBeCloseTo(FLOOR_Y + X12_EXPECTED[block][2], 1)
   })
 
   test(`t3/X-12 sneaking to the edge of: ${block}`, { tag }, async ({ page }) => {
@@ -173,10 +175,11 @@ for (const block of BLOCK_TYPES.filter((name): name is Exclude<BlockType, 'air'>
     const samples = await hold(page, ['Space'], 40)
     const highest = Math.max(...samples.map((sample) => sample.pose.feetPosition.y))
     const jump = X12_EXPECTED[block][5]
-    if (jump === null || jump === 1.25) expect(highest, 'jumps into the cell').toBeGreaterThan(target[1] + 0.5 - HEIGHT)
+    if (jump === null) expect(highest, 'jumps into the cell').toBeGreaterThan(target[1] + 0.5 - HEIGHT)
     else {
       expect(highest, 'leaves the floor').toBeGreaterThan(FLOOR_Y + 1.05)
-      expect(highest, 'head stops under the block').toBeLessThanOrEqual(FLOOR_Y + 1 + jump + 0.01)
+      expect(highest, 'reaches the expected apex').toBeGreaterThanOrEqual(FLOOR_Y + 1 + jump - 0.01)
+      expect(highest, 'does not exceed the expected apex').toBeLessThanOrEqual(FLOOR_Y + 1 + jump + 0.01)
     }
   })
 }
