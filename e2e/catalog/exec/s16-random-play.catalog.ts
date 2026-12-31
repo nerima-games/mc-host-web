@@ -306,7 +306,7 @@ test('R-02 random play keeps the per-frame and item invariants', { tag: '@catalo
   let totalPending = 0
   let totalFailed = 0
   const totalMissed = { booting: 0, reading: 0, repeated: 0 }
-  let currentDocumentIncluded = false
+  let currentDocumentIncluded: boolean | 'unknown' = false
   let heldReloads = 0
   let emptyReloads = 0
   let uneditedReloads = 0
@@ -345,7 +345,7 @@ test('R-02 random play keeps the per-frame and item invariants', { tag: '@catalo
     totalMissed.booting += missed.booting
     totalMissed.reading += missed.reading
     totalMissed.repeated += missed.repeated
-    currentDocumentIncluded = true
+    currentDocumentIncluded = 'unknown'
     await page.reload()
     currentDocumentIncluded = false
     await waitForWorld(page)
