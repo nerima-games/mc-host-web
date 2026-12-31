@@ -7,13 +7,16 @@ import { bootTitleMenu, type TitleMenu } from '../title-menu'
 import { startTitleMusic } from './title-music'
 import type { HostStorage } from '../host-storage'
 import { downloadBlob } from './host-render'
-import type { HostStartup } from './host-startup-errors'
-import { readSessionRoute, type SessionRoute } from '../session-navigation'
+import type { SessionRoute } from '../session-navigation'
 import type { SessionMetadata } from '../session-persistence'
-import { holdWorldLock, WORLD_IN_USE_LOAD_ERROR, worldLocksOf, type HeldWorldLock } from '../world-lock'
-import { RequestedSessionNotFoundError, RequestedSessionUnavailableError } from '../platform-adapters'
 
 export type HostBootFailure = (reason: string, detail?: unknown) => void
+
+export type HostGameSession = {
+  readonly quiesce: () => Promise<void>
+  readonly close: () => Promise<void>
+  readonly quit: () => boolean | void
+}
 
 export const retainFailedVisit = (body: Pick<HTMLElement, 'getAttribute'>, crashed: boolean): boolean =>
   crashed || body.getAttribute('data-mc-compose-boot') === 'failed'
@@ -48,11 +51,14 @@ declare const __APP_VERSION__: string
 export const bootTitle = async (
   storage: HostStorage,
   hot: { readonly dispose: (handler: () => void) => void } | undefined,
+  navigate: (href: string) => void,
+  active: () => boolean,
 ): Promise<TitleMenu> => bootTitleMenu({
   document,
   window,
   version: __APP_VERSION__,
   storage,
+  active,
   closeScope: (scope) => Effect.runPromise(Scope.close(scope, Exit.void)),
   crypto,
   requireElement,
@@ -60,6 +66,7 @@ export const bootTitle = async (
   drainSettingsWrites,
   multiplayerRegistrationTokenKey,
   download: downloadBlob,
+  navigate,
   hot,
   startMusic: (parent, readSettings) => startTitleMusic({ document, window, parent, readSettings }),
 })
@@ -97,6 +104,9 @@ export type HostLoading = {
   readonly startLoading: (session: LoadingSession) => void
   readonly describeWorld: (metadata: SessionMetadata) => void
   readonly onStart: (handler: (event: StartEvent) => void) => void
+  readonly onCancel: (handler: () => void) => void
+  readonly suspend: () => void
+  readonly dispose: () => void
   /** True until the player starts the session: the world is drawn but does not run. */
   readonly startPending: () => boolean
   /** `firstView` is how much of the first view is on screen, from 0 to 1. */
@@ -121,6 +131,8 @@ export const createHostLoading = (onFailure: (detail: unknown) => void = () => {
     progressedAtSecs: number
   } | undefined
   let startSession = (_event: StartEvent): void => {}
+  let cancelSession = (): void => {}
+  let acceptingStart = true
 
   const monotonicSecs = (): number => Effect.runSync(browserClock.monotonicSecs)
   const render = (): void => {
@@ -164,6 +176,7 @@ export const createHostLoading = (onFailure: (detail: unknown) => void = () => {
   }
 
   const startLoading = (session: LoadingSession): void => {
+    acceptingStart = true
     const root = requireElement('loading-root')
     let click: StartEvent = { isTrusted: false }
     const recordClick = (event: MouseEvent): void => { click = event }
@@ -185,11 +198,11 @@ export const createHostLoading = (onFailure: (detail: unknown) => void = () => {
     }
     const view = createLoadingSessionView(document, root, {
       start: () => {
-        if (loading?.phase.phase !== 'ready') return
+        if (!acceptingStart || loading?.phase.phase !== 'ready') return
         close()
         startSession(click)
       },
-      cancel: () => window.location.assign('./'),
+      cancel: () => cancelSession(),
     })
     loading = { view, root, close, session, phase: { phase: 'loading', stage: 0, fraction: 0 }, progressedAtSecs: monotonicSecs() }
     render()
@@ -219,6 +232,9 @@ export const createHostLoading = (onFailure: (detail: unknown) => void = () => {
     startLoading,
     describeWorld,
     onStart: (handler) => { startSession = handler },
+    onCancel: (handler) => { cancelSession = handler },
+    suspend: () => { acceptingStart = false },
+    dispose: () => { loading?.close(); startSession = () => {} },
     startPending: () => loading !== undefined,
     renderLoading,
   }
@@ -251,13 +267,14 @@ export type GameShellFocus = Pick<HTMLElement, 'inert'> & { readonly sync: () =>
 export const startHostSessionDisplay = (
   gameShell: Pick<HTMLElement, 'hidden' | 'inert'>,
   route: SessionRoute,
+  search: string,
   loading: Pick<HostLoading, 'startLoading' | 'startPending'>,
 ): GameShellFocus => {
   gameShell.hidden = false
   document.body.setAttribute('data-mc-compose-route', 'session')
   loading.startLoading({
     metadata: route.kind === 'create' ? route.metadata : undefined,
-    multiplayer: readMultiplayerQuery(window.location.search) !== undefined,
+    multiplayer: readMultiplayerQuery(search) !== undefined,
   })
   document.body.setAttribute('data-session-id', route.sessionId)
   let inert = false
@@ -271,39 +288,6 @@ export const startHostSessionDisplay = (
       sync()
     },
   }
-}
-
-export const startHost = (
-  startup: HostStartup,
-  bootGame: (route: SessionRoute, storage: HostStorage, releaseWorld: HeldWorldLock) => Promise<void>,
-  failBoot: HostBootFailure,
-  hot: { readonly dispose: (handler: () => void) => void } | undefined,
-  onTitle: (title: TitleMenu) => void,
-): void => {
-  const route = readSessionRoute(window.location.search)
-  const boot = startup.check().then(async (storage) => {
-    startup.watchUncaughtErrors()
-    if (route !== undefined) {
-      const releaseWorld = await holdWorldLock(worldLocksOf(window.navigator), route.sessionId)
-      if (releaseWorld !== undefined) return bootGame(route, storage, releaseWorld)
-      window.location.replace(`./?loadError=${WORLD_IN_USE_LOAD_ERROR}`)
-      return
-    }
-    onTitle(await bootTitle(storage, hot))
-    startup.watchVersion()
-  })
-  void boot.catch((error: unknown) => {
-    if (error instanceof RequestedSessionNotFoundError) {
-      window.location.replace('./?loadError=missing-session')
-      return
-    }
-    if (error instanceof RequestedSessionUnavailableError) {
-      console.warn('[mc-compose] session unavailable', error.cause)
-      window.location.replace(`./?loadError=${error.loadError}`)
-      return
-    }
-    failBoot('boot threw', error)
-  })
 }
 
 export const createHostHotDispose = (

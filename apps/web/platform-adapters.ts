@@ -217,6 +217,8 @@ export const isSoftwareRenderer = (context: WebGL2RenderingContext | WebGLRender
 
 export const makePlatformAdapters = async (deps: {
   readonly route: SessionRoute
+  readonly search: string
+  readonly updateUrl: (href: string) => void
   readonly scope: Effect.Success<ReturnType<typeof Scope.make>>
   readonly addFinalizer: (finalizer: Effect.Effect<void>) => void
   readonly addAsyncFinalizer: (finalizer: Effect.Effect<void>) => Promise<void>
@@ -293,7 +295,7 @@ export const makePlatformAdapters = async (deps: {
   }
   const placementAudio = makePlacementAudioLatch(audio)
   // Read from the URL because the session opens before the server is joined.
-  const multiplayer = readMultiplayerQuery(window.location.search) !== undefined
+  const multiplayer = readMultiplayerQuery(deps.search) !== undefined
   if (deps.storage.kind !== 'memory') {
     const adoption = await runStorage(Effect.provide(Effect.flatMap(StoragePort, (storage) =>
       adoptUnloadJournal(() => window.localStorage, sessionId, deps.worldLockHeld).pipe(
@@ -319,9 +321,9 @@ export const makePlatformAdapters = async (deps: {
   }
   // Until a first save exists, the URL is the only record of how to create this world.
   if (route.kind === 'create') {
-    window.history.replaceState(null, '', keepMultiplayerQuery(Option.isSome(loadedSession)
+    deps.updateUrl(keepMultiplayerQuery(Option.isSome(loadedSession)
       ? sessionHref(sessionId)
-      : createSessionHref(sessionId, route.metadata, route.bonusChest, route.seed), window.location.search))
+      : createSessionHref(sessionId, route.metadata, route.bonusChest, route.seed), deps.search))
   }
   const sessionMetadata = Option.isSome(loadedSession)
     ? loadedSession.value.metadata
@@ -437,6 +439,9 @@ export const makePlatformAdapters = async (deps: {
   // The first getContext call fixes the context attributes, so they are passed here.
   const glContextAttributes: WebGLContextAttributes = { antialias: false, powerPreference: 'high-performance' }
   const glContext = canvas.getContext('webgl2', glContextAttributes) ?? canvas.getContext('webgl', glContextAttributes)
+  if (glContext !== null) {
+    deps.addFinalizer(Effect.sync(() => { glContext.getExtension('WEBGL_lose_context')?.loseContext() }))
+  }
   const webGlAvailable = glContext !== null
   // The effects of the higher presets are calibrated for a hardware rasterizer,
   // so a software one starts on `low`. `WEBGL_debug_renderer_info` is the

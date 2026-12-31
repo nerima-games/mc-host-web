@@ -170,6 +170,7 @@ export type HostWorkstationsContext = {
 }
 
 export type HostWorkstations = {
+  readonly dispose: () => void
   readonly renderTradeUi: () => void
   readonly setTradeOpen: (open: boolean, villagerId?: string) => void
   readonly renderBrewingUi: () => void
@@ -288,7 +289,7 @@ export const createHostWorkstations = (context: HostWorkstationsContext): HostWo
 
   // The trade screen renders from the trades owner, so the click is handled at
   // the frame boundary.
-  tradeParent.addEventListener('click', (event) => {
+  const tradeClick = (event: MouseEvent): void => {
     if (!(event.target instanceof Element)) return
     if (event.target.closest('[data-trade-close]') !== null) {
       deferToFrameBoundary(() => setTradeOpen(false))
@@ -316,7 +317,8 @@ export const createHostWorkstations = (context: HostWorkstationsContext): HostWo
       state.tradeStatus = 'Trading...'
       renderTradeUi()
     })
-  })
+  }
+  tradeParent.addEventListener('click', tradeClick)
 
   let brewingView: {
     readonly host: HTMLElement
@@ -508,7 +510,7 @@ export const createHostWorkstations = (context: HostWorkstationsContext): HostWo
     })
   }
 
-  return { renderTradeUi, setTradeOpen, renderBrewingUi, setBrewingOpen }
+  return { renderTradeUi, setTradeOpen, renderBrewingUi, setBrewingOpen, dispose: () => tradeParent.removeEventListener('click', tradeClick) }
 }
 
 export const updateHostFurnaceState = (

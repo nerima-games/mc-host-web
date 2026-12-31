@@ -26,6 +26,7 @@ type HostPreviewContext = {
   readonly stopPreview: () => void
   readonly bootOwnsGameplayScope: MutableState<boolean>
   readonly gameplayScope: Effect.Success<ReturnType<typeof Scope.make>>
+  readonly releaseWorld: () => Promise<void>
   readonly disposeQaSurface: () => void
   readonly tick: Effect.Effect<void, unknown>
   readonly requestBackgroundFlush: () => void
@@ -81,6 +82,7 @@ export const startHostPreview = async (context: HostPreviewContext): Promise<{ r
           await Effect.runPromise(Scope.close(context.gameplayScope, Exit.void))
         } finally {
           document.body.setAttribute('data-mc-compose-boot', 'stopped')
+          await context.releaseWorld()
         }
       })
       return {

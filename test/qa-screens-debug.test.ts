@@ -114,6 +114,15 @@ describe('screens.debug', () => {
     }
     expect(() => createScreensLoadingHold('invalid')).toThrow()
   })
+  it('releases a held loading stage when boot is interrupted', async () => {
+    const hold = createScreensLoadingHold('generation-0.25')
+    const controller = new AbortController()
+    const waiting = hold.wait('generation-0.25', controller.signal)
+    expect(Effect.runSync(hold.operation.run('status'))).toBe('generation-0.25')
+    controller.abort()
+    await waiting
+    expect(Effect.runSync(hold.operation.run('status'))).toBeNull()
+  })
   it('lets the flush through until armed, then holds it until released', async () => {
     const hold = createScreensFlushHold()
     await hold.wait()

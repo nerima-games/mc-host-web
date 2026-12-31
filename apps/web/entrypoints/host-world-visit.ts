@@ -17,6 +17,7 @@ export type HostWorldVisit = {
   readonly saved: () => void
   /** Records that everything was saved. The world index never blocks leaving. */
   readonly finish: () => Promise<void>
+  readonly quiesce: () => Promise<void>
   /** True once the page gave the world up: what it holds may be older than the save. */
   readonly superseded: () => boolean
   readonly beforeRelease: (callback: () => void) => void
@@ -139,6 +140,7 @@ export const createHostWorldVisit = (context: {
     },
     saved: () => { void (visit === undefined ? recordCreation() : addInterval(extendWorldRecord)) },
     finish: () => addInterval(closeWorldRecord),
+    quiesce: () => { indexClosing = true; return writes },
     superseded: () => superseded,
     beforeRelease: (callback) => { beforeRelease = callback },
     drainWith: (callback) => {

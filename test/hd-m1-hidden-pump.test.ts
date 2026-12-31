@@ -12,7 +12,7 @@ import { sessionState } from './fixtures/session-state'
 
 afterEach(() => { vi.unstubAllGlobals() })
 
-const setup = async (count: number) => {
+const setup = async (count: number, beforeRelease: Promise<void> = Promise.resolve()) => {
   let pump = () => {}
   const cleanupOrder: string[] = []
   vi.stubGlobal('window', { setInterval: (f: () => void) => { pump = f; return 1 }, clearInterval: () => { cleanupOrder.push('timer') }, requestAnimationFrame: () => 1, cancelAnimationFrame: () => {} })
@@ -46,13 +46,13 @@ const setup = async (count: number) => {
   })
   save.startJournal()
   const gameplayScope = Effect.runSync(Scope.make())
-  Effect.runSync(Scope.addFinalizer(gameplayScope, Effect.sync(() => { cleanupOrder.push('world-lock') })))
   Effect.runSync(Scope.addFinalizer(gameplayScope, Effect.sync(() => { cleanupOrder.push('debug') })))
   const preview = await startHostPreview({
     container: {}, canvas: {}, frameBoundary, inbound: stage, outbound: stage, drainMultiplayerInbound: () => Effect.void,
     drainCraftingInbound: () => {}, drainAnvilInbound: () => {}, drainEnchantingInbound: () => {}, drainPlayerDamageInbound: () => {},
     syncRenderedEntities: session.syncRenderedEntities, enqueueMultiplayerPlayerMove: () => {}, failBoot, stopPreview: () => {},
     bootOwnsGameplayScope: createMutableState(true), gameplayScope,
+    releaseWorld: async () => { await beforeRelease; cleanupOrder.push('world-lock') },
     disposeQaSurface: () => { cleanupOrder.push('qa') }, tick: Effect.void, requestBackgroundFlush: () => {},
     disposeMultiplayer: () => {}, disposeRuntime: () => {},
   } as never)
@@ -61,6 +61,20 @@ const setup = async (count: number) => {
 }
 
 describe('hidden pump', () => {
+  it('waits for world release before completing preview shutdown', async () => {
+    let release = (): void => {}
+    const pending = new Promise<void>((resolve) => { release = resolve })
+    const h = await setup(0, pending)
+    let stopped = false
+    const closing = h.preview.stop().then(() => { stopped = true })
+    await vi.waitFor(() => expect(h.cleanupOrder).toContain('qa'))
+    expect(stopped).toBe(false)
+    expect(h.cleanupOrder).not.toContain('world-lock')
+    release()
+    await closing
+    expect(h.cleanupOrder.at(-1)).toBe('world-lock')
+  })
+
   it('releases the world lock after preview resources', async () => {
     const h = await setup(0)
     await h.preview.stop()

@@ -21,7 +21,7 @@ type LoadingStage = typeof loadingStages[number]
 const loadingCommandInput: Schema.Literals<readonly ['status', 'release']> = Schema.Literals(['status', 'release'])
 type ScreensLoadingHold = {
   readonly operation: QaOperation<typeof loadingCommandInput, typeof Schema.Unknown, never>
-  readonly wait: (stage: LoadingStage) => Promise<void>
+  readonly wait: (stage: LoadingStage, signal?: AbortSignal) => Promise<void>
 }
 
 export const createScreensLoadingHold = (initial: unknown): ScreensLoadingHold => {
@@ -39,10 +39,20 @@ export const createScreensLoadingHold = (initial: unknown): ScreensLoadingHold =
   }
   return {
     operation,
-    wait: (current: LoadingStage): Promise<void> => {
+    wait: (current: LoadingStage, signal?: AbortSignal): Promise<void> => {
       if (stage !== current) return Promise.resolve()
+      if (signal?.aborted === true) return Promise.resolve()
       held = current
-      return new Promise((resolve) => { release = resolve })
+      return new Promise((resolve) => {
+        const finish = (): void => {
+          signal?.removeEventListener('abort', finish)
+          release = undefined
+          held = undefined
+          resolve()
+        }
+        release = finish
+        signal?.addEventListener('abort', finish, { once: true })
+      })
     },
   }
 }
