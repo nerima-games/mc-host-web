@@ -226,6 +226,7 @@ const collectMobDrop = async (
   }
 
   const collected = itemCount(await snapshot(page), item)
+  if (collected >= required) return
   throw new Error(
     `failed to collect ${String(required)} ${item} from ${String(required * 8)} full-health ${mob} encounters; collected ${String(collected)}`,
   )
@@ -251,8 +252,10 @@ test('completes and persists a survival End journey without progression-state se
   }
   await grantPointerLock(page)
 
+  expect(itemCount(await snapshot(page), 'ender_pearl')).toBe(0)
   await collectMobDrop(page, canvas, 'enderman', 'ender_pearl', EYES_REQUIRED)
   const rodsRequired = Math.ceil(EYES_REQUIRED / 2)
+  expect(itemCount(await snapshot(page), 'blaze_rod')).toBe(0)
   await collectMobDrop(page, canvas, 'blaze', 'blaze_rod', rodsRequired)
 
   await callQa(page, 'gameplay.enterCraftingRefuge')
@@ -346,6 +349,7 @@ test('completes and persists a survival End journey without progression-state se
     entity.kind === 'dropped_item' && entity.item === 'eye_of_ender'
   ))).toBe(false)
 
+  expect((await snapshot(page)).end.portalComplete).toBe(false)
   for (let frame = 0; frame < 12; frame += 1) {
     if ((await snapshot(page)).end.portalComplete) break
     const eyesBeforeInsert = itemCount(await snapshot(page), 'eye_of_ender')

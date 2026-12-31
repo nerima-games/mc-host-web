@@ -372,6 +372,7 @@ type QaSurfaceDeps = {
     readonly updatePlayerStorage: UpdatePlayerStorage
     readonly worldRenderer: WorldRenderer
     readonly gameplayState: GameplayFrameState
+    readonly shieldSnapshot: () => { readonly raised: boolean; readonly useHeld: boolean }
     readonly simState: SimFrameState
     readonly playerApi: OwnerBackedWorld['player']
     readonly currentChunkStore: ChunkStoreApi
@@ -793,8 +794,8 @@ const enchantedItemsBySlot = (
   return Object.fromEntries(items.flatMap(([key, item]) => item === undefined ? [] : [[key, item]]))
 }
 
-/** `shield` hands one over, `clear` removes the zombies, and the others put a zombie on that side of the player. */
-const ShieldSceneSchema = Schema.Literals(['shield', 'clear', 'front', 'behind', 'axe'])
+/** `shield` hands one over, `equip-shield` equips one, `clear` removes zombies, and the others spawn an attacker. */
+const ShieldSceneSchema = Schema.Literals(['shield', 'equip-shield', 'clear', 'front', 'behind', 'axe'])
 type ShieldScene = typeof ShieldSceneSchema.Type
 
 export const makeQaSurface = (
@@ -852,6 +853,17 @@ export const makeQaSurface = (
   })
   const seedShieldScene = (scene: ShieldScene): Effect.Effect<unknown, unknown> => {
     switch (scene) {
+      case 'equip-shield':
+        return Effect.gen(function* () {
+          yield* world.inventory.reset
+          yield* world.inventory.add('shield', 1)
+          const result = yield* world.inventory.equipFromInventory(0, 'offhand')
+          if (result._tag !== 'Equipped') throw new Error(`failed to equip shield: ${result._tag}`)
+          inventoryInteraction.reset()
+          markSessionDirty()
+          renderPlayerUi()
+          return gameplaySnapshot()
+        })
       case 'shield':
         return Effect.gen(function* () {
           yield* world.inventory.reset
@@ -1631,6 +1643,7 @@ export const makeQaSurface = (
     const activePortalFrameReading = activePortalFramePosition === undefined
       ? undefined
       : Effect.runSync(currentChunkStore.getBlock(activePortalFramePosition))
+    const shield = deps.gameplay.shieldSnapshot()
     return {
       mode: sessionMetadata.mode,
       difficulty: difficulty(),
@@ -1654,6 +1667,8 @@ export const makeQaSurface = (
       weather: Effect.runSync(weather.snapshot),
       vitals,
       dead: vitals.healthPoints <= 0,
+      shieldRaised: shield.raised,
+      shieldUseHeld: shield.useHeld,
       inventory: {
         slots: inventory.slots.map((slot) => slot ?? null),
         durability: storage.inventoryDurability,
