@@ -106,6 +106,7 @@ for (const block of BLOCK_TYPES.filter((name): name is Exclude<BlockType, 'air'>
     await open(page, scene(block, target, floor(), [8.5, FLOOR_Y + 1, 8.5]))
     await expectPlaced(page, block, target)
     const first = await hold(page, ['KeyW'], 30)
+    if (block === 'water' || block === 'lava' || block === 'cobweb') expect(rest(first).z, 'gets into the cell within 30 ticks').toBeLessThan(target[2] + 1)
     if (block === 'cobweb') expect(rest(first).z, 'is held back').toBeGreaterThan(target[2] - 1)
     const samples = block === 'cobweb'
       ? [...first, ...await hold(page, ['KeyW'], 130)]
