@@ -75,6 +75,7 @@ type CommandKind = {
   readonly refusal?: string
   /** Counts what one application leaves behind, for a command after which the revision moves by itself. */
   readonly applications?: (snapshot: Message) => number
+  readonly verifyEffect?: (messages: readonly Message[]) => void
   /** What a second copy is answered with, when it is not the first result again. */
   readonly duplicateReason?: string
   /** The server drops a command naming another actor without any reply. */
@@ -95,7 +96,7 @@ const advanceWorld = async ({ bob }: Stage): Promise<void> => {
   expect(await bob.revision(), 'another player moved the world revision').toBeGreaterThan(before)
 }
 
-const declareCommand = ({ tag, frame, revisionOf = (client) => client.revision(), advance = advanceWorld, refusal, duplicateReason, silentOnSpoof = false, movesTo, unverified, state, prepare = async () => {}, applications }: CommandKind): void => {
+const declareCommand = ({ tag, frame, revisionOf = (client) => client.revision(), advance = advanceWorld, refusal, duplicateReason, silentOnSpoof = false, movesTo, unverified, state, prepare = async () => {}, applications, verifyEffect }: CommandKind): void => {
   const outcome = refusal ?? 'accepted'
   const stale = unverified === undefined ? 'stale-revision' : outcome
   /** The answers to one command, once the messages hold exactly the arrivals that the accepted commands announce. */
@@ -112,7 +113,9 @@ const declareCommand = ({ tag, frame, revisionOf = (client) => client.revision()
       await prepare(stage)
       const revision = await revisionOf(stage.alice)
       stage.alice.send(frame({ id: 'c1', revision, player: 'alice', spawn: stage.alice.spawn }))
-      const replies = answersTo(await stage.alice.barrier(), 'c1', ['c1'])
+      const messages = await stage.alice.barrier()
+      const replies = answersTo(messages, 'c1', ['c1'])
+      verifyEffect?.(messages)
       expect.soft(stage.alice.closeCode, `${tag}: a well-formed frame keeps the connection`).toBeUndefined()
       if (unverified === undefined || refusal !== undefined) expect.soft(reasonsOf(replies), `${tag}: one result, ${outcome}`).toEqual([outcome])
     },
@@ -131,7 +134,9 @@ const declareCommand = ({ tag, frame, revisionOf = (client) => client.revision()
       const once = frame({ id: 'c1', revision, player: 'alice', spawn: stage.alice.spawn })
       stage.alice.send(once)
       stage.alice.send(once)
-      const replies = answersTo(await stage.alice.barrier(), 'c1', ['c1'])
+      const messages = await stage.alice.barrier()
+      const replies = answersTo(messages, 'c1', ['c1'])
+      verifyEffect?.(messages)
       if (unverified === undefined || refusal !== undefined) {
         expect.soft(reasonsOf(replies), `${tag}: one answer per copy`).toEqual([outcome, duplicateReason ?? outcome])
         if (duplicateReason === undefined) {
@@ -179,7 +184,7 @@ const declareCommand = ({ tag, frame, revisionOf = (client) => client.revision()
 
 const NEAR = { x: 2, y: 200, z: 0 } as const
 type Payload = Record<string, unknown> | ((header: Header) => Record<string, unknown>)
-type KindOptions = Pick<CommandKind, 'refusal' | 'duplicateReason' | 'applications' | 'movesTo'>
+type KindOptions = Pick<CommandKind, 'refusal' | 'duplicateReason' | 'applications' | 'movesTo' | 'verifyEffect'>
 const payloadOf = (payload: Payload, header: Header): Record<string, unknown> => typeof payload === 'function' ? payload(header) : payload
 const entitiesOf = (snapshot: Message, tag: string): number =>
   (snapshot['entities'] as ReadonlyArray<Message> | undefined ?? []).filter((entity) => entity._tag === tag).length
@@ -234,16 +239,25 @@ for (const [tag, payload, options = {}] of authoritativeCommands) {
 }
 
 type Encoder = (command: never) => string
-const worldCommands: ReadonlyArray<readonly [string, Encoder, Record<string, unknown>]> = [
+const worldCommands: ReadonlyArray<readonly [string, Encoder, Record<string, unknown>, KindOptions?]> = [
   ['CraftingCommand', shared.encodeCraftingCommand as Encoder, { grid: { width: 2, height: 2, cells: ['oak_log', null, null, null] } }],
-  ['AnvilCommand', shared.encodeAnvilCommand as Encoder, { slot: 0, name: 'probe' }],
-  ['EnchantingCommand', shared.encodeEnchantingCommand as Encoder, { slot: 0, offer: 0 }],
+  ['AnvilCommand', shared.encodeAnvilCommand as Encoder, { slot: 0, name: 'probe' }, { verifyEffect: (messages) => {
+    expect(messages.filter((message) => message._tag === 'PlayerAnvilNamesDelta')).toEqual([
+      expect.objectContaining({ names: [expect.objectContaining({ slot: 0, name: 'probe' })] }),
+    ])
+  } }],
+  ['EnchantingCommand', shared.encodeEnchantingCommand as Encoder, { slot: 0, offer: 0, at: NEAR, bookshelfCount: 0 }, { verifyEffect: (messages) => {
+    expect(messages.filter((message) => message._tag === 'PlayerEnchantmentsDelta')).toEqual([
+      expect.objectContaining({ items: [expect.objectContaining({ slot: 0, item: expect.objectContaining({ item: 'iron_boots', enchantments: expect.arrayContaining([expect.anything()]) }) })] }),
+    ])
+  } }],
   ['PlayerDamageCommand', shared.encodePlayerDamageCommand as Encoder, { amount: 1 }],
 ]
 
-for (const [tag, encode, payload] of worldCommands) {
+for (const [tag, encode, payload, options = {}] of worldCommands) {
   declareCommand({
     tag,
+    ...options,
     ...stateFor(tag),
     frame: ({ id, revision, player }) =>
       encode({ _tag: tag, commandId: id, expectedRevision: revision, player, world: WORLD, ...payload } as never),
