@@ -27,7 +27,7 @@ it('resumes after death arrives immediately after the first death check', async 
   }
   const page = {
     getByRole: () => respawn,
-    evaluate: async () => locked,
+    evaluate: async (_read: unknown, command?: string) => command === 'gameplay.snapshot' ? { dead } : locked,
     locator: (selector: string) => selector === '[data-pause-action="resume"]'
       ? { isVisible: async () => false }
       : { click: async () => { if (dead) throw new Error('death screen blocks input'); locked = true } },
@@ -38,4 +38,20 @@ it('resumes after death arrives immediately after the first death check', async 
 
   await expect(resume(page)).resolves.toBe(true)
   expect({ dead, locked, respawns }).toEqual({ dead: false, locked: true, respawns: 1 })
+})
+
+it.each([false, true])('checks death before accepting an existing pointer lock (dead=%s)', async (initiallyDead) => {
+  let dead = initiallyDead
+  let respawns = 0
+  const page = {
+    getByRole: () => ({
+      isVisible: async () => dead,
+      click: async () => { dead = false; respawns += 1 },
+    }),
+    evaluate: async (_read: unknown, command?: string) => command === 'gameplay.snapshot' ? { dead } : true,
+  } as unknown as Page
+
+  await expect(resume(page)).resolves.toBe(initiallyDead)
+  expect(dead).toBe(false)
+  expect(respawns).toBe(initiallyDead ? 1 : 0)
 })

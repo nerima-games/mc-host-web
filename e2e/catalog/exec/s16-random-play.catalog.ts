@@ -104,16 +104,23 @@ const whereabouts = ({ pose, entities }: Snapshot): string => {
  */
 export const resume = async (page: Page): Promise<boolean> => {
   const respawn = page.getByRole('button', { name: 'リスポーン' })
-  const died = await respawn.isVisible()
-  if (died) await respawn.click()
+  let died = false
   for (let attempt = 0; attempt < 5; attempt += 1) {
+    if (await respawn.isVisible()) {
+      died = true
+      await respawn.click()
+    }
+    if ((await observe<Snapshot>(page, 'gameplay.snapshot')).dead || await respawn.isVisible()) {
+      await page.waitForTimeout(1_000)
+      continue
+    }
     if (await page.evaluate(() => document.pointerLockElement !== null)) return died
     try {
       // While paused the canvas is inert and only the menu's own button resumes.
       const unpause = page.locator('[data-pause-action="resume"]')
       await ((await unpause.isVisible()) ? unpause : page.locator('#game-canvas')).click({ timeout: 2_000 })
       await page.waitForFunction(() => document.pointerLockElement !== null, undefined, { timeout: 2_000 })
-      return died
+      if (!(await observe<Snapshot>(page, 'gameplay.snapshot')).dead && !(await respawn.isVisible())) return died
     } catch {
       await page.keyboard.press('Escape')
       // The browser refuses a new pointer lock shortly after one was released.
@@ -416,11 +423,11 @@ test('R-02 random play keeps the per-frame and item invariants', { tag: '@catalo
   }
   await play().catch((cause: unknown) => {
     throw new Error(`${doing} stopped the run after these violations:\n${violations.join('\n')}`, { cause })
-  })
-
-  await testInfo.attach('s16-run', {
-    contentType: 'application/json',
-    body: JSON.stringify({ seed: SEED, durationMs: DURATION_MS, steps: step, operationsRun, frames: totalFrames, samples: totalSamples, drawnFrames: totalDrawnFrames, skippedFrames: totalSkippedFrames, pausedFrames: totalPausedFrames, pending: totalPending, failed: totalFailed, missed: totalMissed, initialInventories, violations }),
+  }).finally(async () => {
+    await testInfo.attach('s16-run', {
+      contentType: 'application/json',
+      body: JSON.stringify({ seed: SEED, durationMs: DURATION_MS, steps: step, operationsRun, frames: totalFrames, samples: totalSamples, drawnFrames: totalDrawnFrames, skippedFrames: totalSkippedFrames, pausedFrames: totalPausedFrames, pending: totalPending, failed: totalFailed, missed: totalMissed, initialInventories, violations }),
+    })
   })
   expect(totalSamples, 'the frame monitor took no sample').toBeGreaterThan(0)
   expect(violations.length, violations.slice(0, 20).join('\n')).toBe(0)
