@@ -2180,6 +2180,10 @@ const bootGame = async (
       updatePlayerStorage,
       worldRenderer,
       gameplayState,
+      shieldSnapshot: () => ({
+        raised: Effect.runSync(Ref.get(gameplayState.shieldBlocking)) !== null,
+        useHeld: Effect.runSync(Ref.get(gameplayState.useRaisedShield)),
+      }),
       simState,
       playerApi,
       currentChunkStore,

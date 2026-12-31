@@ -372,6 +372,7 @@ type QaSurfaceDeps = {
     readonly updatePlayerStorage: UpdatePlayerStorage
     readonly worldRenderer: WorldRenderer
     readonly gameplayState: GameplayFrameState
+    readonly shieldSnapshot: () => { readonly raised: boolean; readonly useHeld: boolean }
     readonly simState: SimFrameState
     readonly playerApi: OwnerBackedWorld['player']
     readonly currentChunkStore: ChunkStoreApi
@@ -1642,6 +1643,7 @@ export const makeQaSurface = (
     const activePortalFrameReading = activePortalFramePosition === undefined
       ? undefined
       : Effect.runSync(currentChunkStore.getBlock(activePortalFramePosition))
+    const shield = deps.gameplay.shieldSnapshot()
     return {
       mode: sessionMetadata.mode,
       difficulty: difficulty(),
@@ -1665,8 +1667,8 @@ export const makeQaSurface = (
       weather: Effect.runSync(weather.snapshot),
       vitals,
       dead: vitals.healthPoints <= 0,
-      shieldRaised: Effect.runSync(Ref.get(gameplayState.shieldBlocking)) !== null,
-      shieldUseHeld: Effect.runSync(Ref.get(gameplayState.useRaisedShield)),
+      shieldRaised: shield.raised,
+      shieldUseHeld: shield.useHeld,
       inventory: {
         slots: inventory.slots.map((slot) => slot ?? null),
         durability: storage.inventoryDurability,
