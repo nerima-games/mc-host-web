@@ -2,11 +2,31 @@ import { ingredientMatches, itemStacksCanMerge, maxStackCountForStack, type Craf
 import type { PlayerStorage } from '@nerima-games/mc-sim'
 import { Result } from 'effect'
 
-import { contentAt, withContentAt, withCount, type HeldItem } from './slot-moves'
-import { returnWorkstationItems } from './workstation-items'
+import { contentAt, quickMoveSteps, withContentAt, withCount, type HeldItem } from './slot-moves'
 
 type Placement = Readonly<{ storage: PlayerStorage; names: Map<string, string>; inputs: ReadonlyArray<HeldItem | undefined> }>
 type Demand = Readonly<{ index: number; ingredient: CraftingIngredient }>
+
+const returnRecipeItems = (initial: PlayerStorage, initialNames: ReadonlyMap<string, string>, items: ReadonlyArray<HeldItem>) => {
+  let storage = initial
+  const names = new Map(initialNames)
+  const overflow: HeldItem[] = []
+  for (const item of items) {
+    const targets = storage.inventory.slots.map((_, slotIndex) => {
+      const target = { _tag: 'Inventory', slotIndex } as const
+      return { target, content: contentAt(storage, names, target) }
+    }).filter(({ content }) => content === undefined || content.stack.durability?.max === item.stack.durability?.max)
+    const steps = quickMoveSteps(item, targets)
+    for (const { target, result } of steps) {
+      storage = withContentAt(storage, target, result)
+      if (result.name === undefined) names.delete(String(target.slotIndex))
+      else names.set(String(target.slotIndex), result.name)
+    }
+    const remaining = withCount(item, item.stack.count - steps.reduce((sum, step) => sum + step.count, 0))
+    if (remaining !== undefined) overflow.push(remaining)
+  }
+  return { storage, names, overflow }
+}
 
 const demandsOf = (recipe: Recipe, width: 2 | 3): ReadonlyArray<Demand> | undefined => {
   if (recipe._tag === 'Shaped') {
@@ -135,12 +155,12 @@ export const planRecipePlacement = (
   const demands = demandsOf(recipe, width)
   if (demands === undefined) return undefined
   const oldItems = oldInputs.filter((item): item is HeldItem => item !== undefined)
-  const returned = returnWorkstationItems(storage, names, oldItems)
+  const returned = returnRecipeItems(storage, names, oldItems)
   if (returned.overflow.length === 0) return allocateIngredients(demands, width, returned.storage, returned.names, [])
   const allocated = allocateIngredients(demands, width, storage, names, oldInputs)
   if (allocated === undefined) return undefined
   const remainingOld = allocated.oldInputs.filter((item): item is HeldItem => item !== undefined)
-  const afterAllocation = returnWorkstationItems(allocated.storage, allocated.names, remainingOld)
+  const afterAllocation = returnRecipeItems(allocated.storage, allocated.names, remainingOld)
   if (afterAllocation.overflow.length === 0) return { storage: afterAllocation.storage, names: afterAllocation.names, inputs: allocated.inputs }
   let emptyStorage = allocated.storage
   const items: HeldItem[] = []
@@ -152,7 +172,7 @@ export const planRecipePlacement = (
     emptyStorage = withContentAt(emptyStorage, location, undefined)
     preservedNames.delete(String(slotIndex))
   }
-  const compacted = returnWorkstationItems(emptyStorage, preservedNames, [...items, ...remainingOld])
+  const compacted = returnRecipeItems(emptyStorage, preservedNames, [...items, ...remainingOld])
   if (compacted.overflow.length > 0) return undefined
   return { storage: compacted.storage, names: compacted.names, inputs: allocated.inputs }
 }

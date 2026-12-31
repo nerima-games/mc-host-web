@@ -31,6 +31,18 @@ describe('recipe placement planning', () => {
     expect(result?.names.get('1')).toBe('Tool')
   })
 
+  it('does not merge returned items whose durability maxima differ', () => {
+    const initial = storageWith(stack('oak_log', 1), stack('dirt', 1))
+    const storage = { ...initial, inventoryDurability: initial.inventoryDurability.map((value, index) => index === 1 ? { current: 1, max: 10 } : value) }
+    const dirt = stack('dirt', 1)
+    const old: HeldItem = { ...dirt, stack: { ...dirt.stack, durability: { current: 1, max: 20 } } }
+    const result = planRecipePlacement(recipe, 2, storage, new Map(), [old])
+    expect(result?.storage.inventory.slots[1]?.count).toBe(1)
+    expect(result?.storage.inventoryDurability[1]).toEqual({ current: 1, max: 10 })
+    expect(result?.storage.inventory.slots[2]?.item).toBe('dirt')
+    expect(result?.storage.inventoryDurability[2]).toEqual({ current: 1, max: 20 })
+  })
+
   it('leaves everything unchanged when an old grid item cannot be returned', () => {
     const initial = emptyPlayerStorage()
     const storage = { ...initial, inventory: { slots: initial.inventory.slots.map((_, index) => stack(index === 0 ? 'oak_log' : 'dirt', 64).stack) } }
