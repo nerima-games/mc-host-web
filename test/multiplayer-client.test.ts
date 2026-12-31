@@ -1213,6 +1213,26 @@ describe('multiplayer brewing over protocol 12', () => {
     { _tag: 'insert-fuel', slot: 4 } as const,
     { _tag: 'collect', bottleIndex: 0 } as const,
     { _tag: 'drink', slot: 4 } as const,
+  ])('retains $._tag while a stale open is retried', async (action) => {
+    const harness = await makeMultiplayerClientHarness()
+    const sent = vi.spyOn(runtimeOf(harness).host, 'enqueueOutbound')
+    openStand(harness)
+    Effect.runSync(harness.client.requestBrewing({ _tag: 'open' }))
+    expect(Effect.runSync(harness.client.requestBrewing(action))).toBe(true)
+    harness.deliver({ _tag: 'BrewingCommandRejected', commandId: harness.commandIds.commandIdFor('brewing', 1), revision: 1, reason: 'stale-revision' })
+    expect(sent).toHaveBeenCalledTimes(2)
+    expect(sent).toHaveBeenLastCalledWith(expect.objectContaining({ _tag: 'BrewingCommand', action: { _tag: 'open' } }))
+    harness.deliver({ _tag: 'BrewingCommandAccepted', commandId: harness.commandIds.commandIdFor('brewing', 2), revision: 2 })
+    expect(sent).toHaveBeenCalledTimes(3)
+    expect(sent).toHaveBeenLastCalledWith(expect.objectContaining(action._tag === 'drink'
+      ? { _tag: 'DrinkPotionCommand', slot: action.slot, expectedRevision: 2 }
+      : { _tag: 'BrewingCommand', action, expectedRevision: 2 }))
+  })
+
+  it.each([
+    { _tag: 'insert-fuel', slot: 4 } as const,
+    { _tag: 'collect', bottleIndex: 0 } as const,
+    { _tag: 'drink', slot: 4 } as const,
   ])('keeps only the first $._tag action while a stand opens', async (action) => {
     const harness = await makeMultiplayerClientHarness()
     const sent = vi.spyOn(runtimeOf(harness).host, 'enqueueOutbound')
@@ -1244,6 +1264,25 @@ describe('multiplayer brewing over protocol 12', () => {
     expect(sent).toHaveBeenLastCalledWith(expect.objectContaining(action._tag === 'drink'
       ? { _tag: 'DrinkPotionCommand', slot: action.slot, expectedRevision: 2 }
       : { _tag: 'BrewingCommand', action, at: OTHER_STAND, expectedRevision: 2 }))
+  })
+
+  it.each([
+    { _tag: 'collect', bottleIndex: 0 } as const,
+    { _tag: 'drink', slot: 4 } as const,
+  ])('retains $._tag for a reopened stand when the preceding operation is rejected', async (action) => {
+    const harness = await makeMultiplayerClientHarness()
+    const sent = vi.spyOn(runtimeOf(harness).host, 'enqueueOutbound')
+    openStand(harness)
+    expect(Effect.runSync(harness.client.requestBrewing({ _tag: 'insert-fuel', slot: 4 }))).toBe(true)
+    expect(Effect.runSync(harness.client.requestBrewing({ _tag: 'open' }))).toBe(false)
+    expect(Effect.runSync(harness.client.requestBrewing(action))).toBe(true)
+    harness.deliver({ _tag: 'BrewingCommandRejected', commandId: harness.commandIds.commandIdFor('brewing', 1), revision: 1, reason: 'no-room' })
+    expect(sent).toHaveBeenLastCalledWith(expect.objectContaining({ _tag: 'BrewingCommand', action: { _tag: 'open' } }))
+    harness.deliver({ _tag: 'BrewingCommandAccepted', commandId: harness.commandIds.commandIdFor('brewing', 2), revision: 2 })
+    expect(sent).toHaveBeenCalledTimes(3)
+    expect(sent).toHaveBeenLastCalledWith(expect.objectContaining(action._tag === 'drink'
+      ? { _tag: 'DrinkPotionCommand', slot: action.slot }
+      : { _tag: 'BrewingCommand', action }))
   })
 
   it.each([

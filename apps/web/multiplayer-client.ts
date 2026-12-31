@@ -929,10 +929,12 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
   }) | null = null
   // A stand opened while another command was in flight; its open is sent once that one settles.
   let deferredBrewingOpen: BrewingTarget | null = null
-  let deferredBrewingOperation: (BrewingTarget & {
-    readonly action: Exclude<BrewingAction, { readonly _tag: 'open' }> | { readonly _tag: 'drink'; readonly slot: number }
-    readonly item: string | undefined
-  }) | null = null
+  type DeferredBrewingOperation = BrewingTarget & (
+    | { readonly kind: 'insert'; readonly action: Extract<BrewingAction, { readonly _tag: 'insert-bottle' | 'insert-fuel' | 'insert-ingredient' }>; readonly item: string | undefined }
+    | { readonly kind: 'collect'; readonly action: Extract<BrewingAction, { readonly _tag: 'collect' }> }
+    | { readonly kind: 'drink'; readonly action: { readonly _tag: 'drink'; readonly slot: number }; readonly item: string | undefined }
+  )
+  let deferredBrewingOperation: DeferredBrewingOperation | null = null
   // Set when a stand opened before the server described it; its first delta clears the loading status.
   let awaitingBrewingStand = false
   let reportedVersionMismatches = 0
@@ -1633,11 +1635,11 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
     const operation = deferredBrewingOperation
     deferredBrewingOperation = null
     if (operation !== null && active === brewingStandKey(operation.world, operation.at)) {
-      if (operation.action._tag !== 'collect' && clientContext.services.playerSlotStack(operation.action.slot)?.item !== operation.item) {
-        showBrewingStatus(operation.action._tag === 'drink' ? 'Cannot drink potion: inventory changed' : 'Cannot insert item: inventory changed')
+      if (operation.kind !== 'collect' && clientContext.services.playerSlotStack(operation.action.slot)?.item !== operation.item) {
+        showBrewingStatus(operation.kind === 'drink' ? 'Cannot drink potion: inventory changed' : 'Cannot insert item: inventory changed')
         return
       }
-      if (operation.action._tag === 'drink') {
+      if (operation.kind === 'drink') {
         yield* requestBrewing(operation.action)
         return
       }
@@ -1704,7 +1706,7 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
             if (((pendingBrewingCommand?.action._tag === 'open' && target === brewingStandKey(pendingBrewingCommand.world, pendingBrewingCommand.at))
               || (deferredBrewingOpen !== null && target === brewingStandKey(deferredBrewingOpen.world, deferredBrewingOpen.at)))
               && deferredBrewingOperation === null) {
-              deferredBrewingOperation = { action, world, at: { ...at }, item: clientContext.services.playerSlotStack(action.slot)?.item }
+              deferredBrewingOperation = { kind: 'drink', action, world, at: { ...at }, item: clientContext.services.playerSlotStack(action.slot)?.item }
               showBrewingStatus(BREWING_WAITING_STATUS)
               return true
             }
@@ -1750,7 +1752,9 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
           showBrewingStatus('Cannot insert item: another insert is waiting')
           return false
         }
-        deferredBrewingOperation = { action, world, at: { x: at.x, y: at.y, z: at.z }, item: action._tag === 'collect' ? undefined : clientContext.services.playerSlotStack(action.slot)?.item }
+        deferredBrewingOperation = action._tag === 'collect'
+          ? { kind: 'collect', action, world, at: { ...at } }
+          : { kind: 'insert', action, world, at: { ...at }, item: clientContext.services.playerSlotStack(action.slot)?.item }
         showBrewingStatus(BREWING_WAITING_STATUS)
         return true
       }
@@ -2404,8 +2408,12 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
               ? (awaitingBrewingStand ? BREWING_LOADING_STATUS : '')
               : `Cannot use brewing stand: ${message.reason}`)
           }
-          if (message._tag === 'BrewingCommandRejected' && deferredBrewingOperation !== null
-            && brewingStandKey(pending.world, pending.at) === brewingStandKey(deferredBrewingOperation.world, deferredBrewingOperation.at)) {
+          const operation = deferredBrewingOperation
+          const waitingForNewOpen = operation !== null && operation.kind !== 'insert'
+            && deferredBrewingOpen !== null
+            && brewingStandKey(deferredBrewingOpen.world, deferredBrewingOpen.at) === brewingStandKey(operation.world, operation.at)
+          if (message._tag === 'BrewingCommandRejected' && operation !== null && !waitingForNewOpen
+            && brewingStandKey(pending.world, pending.at) === brewingStandKey(operation.world, operation.at)) {
             deferredBrewingOperation = null
           }
           yield* pumpBrewing()
