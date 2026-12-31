@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { Effect, Scope } from 'effect'
 
 import { isSoftwareRenderer, makePlatformAdapters, RequestedSessionUnavailableError } from '../apps/web/platform-adapters'
 import { dimensionChunk, sessionState } from './fixtures/session-state'
@@ -56,8 +57,13 @@ vi.mock('../apps/web/legacy-enchanted-items', () => ({ withLegacyEnchantedItems:
 
 afterEach(() => { vi.unstubAllGlobals() })
 
-const openWorld = (storage: Parameters<typeof makePlatformAdapters>[0]['storage'] = { kind: 'indexeddb', factory: {} as IDBFactory }) => makePlatformAdapters({
+const openWorld = (storage: Parameters<typeof makePlatformAdapters>[0]['storage'] = { kind: 'indexeddb', factory: {} as IDBFactory }) => {
+  const scope = Effect.runSync(Scope.make())
+  return makePlatformAdapters({
   beginCaptureClick: () => undefined,
+  scope,
+  addFinalizer: (finalizer) => Effect.runSync(Scope.addFinalizer(scope, finalizer)),
+  addAsyncFinalizer: (finalizer) => Effect.runPromise(Scope.addFinalizer(scope, finalizer)),
   storage,
   worldLockHeld: () => true,
   adoptionStorage: (storage) => storage,
@@ -67,7 +73,8 @@ const openWorld = (storage: Parameters<typeof makePlatformAdapters>[0]['storage'
   allowsPointerLock: () => false,
   uiModalOpen: () => false,
   pointer: {} as unknown as Parameters<typeof makePlatformAdapters>[0]['pointer'],
-})
+  })
+}
 
 describe('opening the routed session', () => {
   it('saves twenty chunks without scheduling yields on timers', async () => {

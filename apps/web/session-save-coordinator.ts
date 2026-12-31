@@ -74,6 +74,7 @@ export type SessionSaveCoordinator<State = unknown> = {
   readonly capture: () => Promise<SessionSavePublication<State>>
   readonly retainChunk: (chunk: DimensionChunk) => void
   readonly requestSave: () => Promise<void>
+  readonly quiesce: () => Promise<void>
   readonly knownChunkCount: () => number
   readonly retainedChunkCount: () => number
 }
@@ -146,6 +147,9 @@ export const createSessionSaveCoordinator = <State>(
   let retainedVersion = 0
   let saveRunning = false
   let savePending = false
+  let closing = false
+  let resolveQuiescence: (() => void) | undefined
+  let quiescence: Promise<void> | undefined
   let pendingSweep = options.sweep
   let publications = 0
   let saveWaiters: Array<{ readonly resolve: () => void; readonly reject: (error: unknown) => void }> = []
@@ -241,11 +245,16 @@ export const createSessionSaveCoordinator = <State>(
     } finally {
       saveRunning = false
       if (savePending) void drainSaves()
+      else resolveQuiescence?.()
     }
   }
 
   const requestSave = (): Promise<void> =>
     new Promise((resolve, reject) => {
+      if (closing) {
+        reject(new Error('the session is closing'))
+        return
+      }
       saveWaiters.push({ resolve, reject })
       savePending = true
       void drainSaves()
@@ -255,6 +264,11 @@ export const createSessionSaveCoordinator = <State>(
     capture: async () => (await captureSnapshot()).publication,
     retainChunk,
     requestSave,
+    quiesce: () => {
+      closing = true
+      quiescence ??= saveRunning ? new Promise((resolve) => { resolveQuiescence = resolve }) : Promise.resolve()
+      return quiescence
+    },
     knownChunkCount: () => knownKeys.size,
     retainedChunkCount: () => retainedVersions.size,
   }

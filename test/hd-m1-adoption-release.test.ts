@@ -10,6 +10,69 @@ import { adoptUnloadJournal, writeUnloadJournal } from '../apps/web/unload-journ
 import { dimensionChunk, sessionState } from './fixtures/session-state'
 
 describe('journal adoption interrupted by pagehide', () => {
+  it.each([
+    ['commitBatch', false], ['commitBatch', true], ['put', false], ['put', true], ['remove', false], ['remove', true],
+  ] as const)('holds the lock across dispose during %s (failure: %s)', async (method, failure) => {
+    const storage = Effect.runSync(makeInMemoryStorage)
+    let resume = (): void => {}
+    const blocked = new Promise<void>((resolve) => { resume = resolve })
+    let notify = (): void => {}
+    const entered = new Promise<void>((resolve) => { notify = resolve })
+    const wait = Effect.promise(() => { notify(); return blocked }).pipe(Effect.andThen(
+      failure ? Effect.fail(new StorageError({ operation: method, cause: 'failed' })) : Effect.void,
+    ))
+    const delayed = { ...storage, commitBatch: () => wait, put: () => wait, remove: () => wait }
+    let releases = 0
+    const page = new EventTarget()
+    const visit = createHostWorldVisit({
+      window: { addEventListener: page.addEventListener.bind(page), removeEventListener: page.removeEventListener.bind(page), location: { reload: () => {} } as Location },
+      sessionId: 'world', releaseWorld: async () => { releases += 1 },
+    })
+    const guarded = visit.adoptionStorage(delayed)
+    const sealed = Effect.runSync(sealSessionJournal({
+      sessionId: 'world', revision: 'journal',
+      metadata: { name: 'World', mode: 'survival', difficulty: 'normal' },
+      state: sessionState(2), chunks: [],
+    }))
+    const write = method === 'commitBatch' ? guarded.commitBatch([])
+      : method === 'put' ? guarded.put(SaveKey('key'), sealed.head) : guarded.remove(SaveKey('key'))
+    const running = Effect.runPromise(write).then(() => false, () => true)
+    await entered
+    const disposing = visit.dispose()
+    page.dispatchEvent(new Event('pagehide'))
+    expect(releases).toBe(0)
+    expect(Result.isFailure(await Effect.runPromise(guarded.commitBatch([]).pipe(Effect.result)))).toBe(true)
+    resume()
+    expect(await running).toBe(failure)
+    await disposing
+    expect(releases).toBe(1)
+  })
+
+  it('holds the lock across dispose when an adoption write fiber is interrupted', async () => {
+    const storage = Effect.runSync(makeInMemoryStorage)
+    let resume = (): void => {}
+    const blocked = new Promise<void>((resolve) => { resume = resolve })
+    let notify = (): void => {}
+    const entered = new Promise<void>((resolve) => { notify = resolve })
+    const delayed = { ...storage, commitBatch: () => Effect.promise(() => { notify(); return blocked }) }
+    let releases = 0
+    const page = new EventTarget()
+    const visit = createHostWorldVisit({
+      window: { addEventListener: page.addEventListener.bind(page), removeEventListener: page.removeEventListener.bind(page), location: { reload: () => {} } as Location },
+      sessionId: 'world', releaseWorld: async () => { releases += 1 },
+    })
+    const fiber = Effect.runFork(visit.adoptionStorage(delayed).commitBatch([]))
+    await entered
+    const disposing = visit.dispose()
+    page.dispatchEvent(new Event('pagehide'))
+    const interrupted = Effect.runPromise(Fiber.interrupt(fiber))
+    expect(releases).toBe(0)
+    resume()
+    await interrupted
+    await disposing
+    expect(releases).toBe(1)
+  })
+
   it('does not restore a world deleted after lock release', async () => {
     const storage = Effect.runSync(makeInMemoryStorage)
     const direct = Context.make(StoragePort, storage)
@@ -45,8 +108,8 @@ describe('journal adoption interrupted by pagehide', () => {
     let held = true
     const page = new EventTarget()
     const visit = createHostWorldVisit({
-      window: { addEventListener: page.addEventListener.bind(page), location: { reload: () => {} } as Location },
-      sessionId: 'world', releaseWorld: () => { held = false },
+      window: { addEventListener: page.addEventListener.bind(page), removeEventListener: page.removeEventListener.bind(page), location: { reload: () => {} } as Location },
+      sessionId: 'world', releaseWorld: async () => { held = false },
     })
     const oldAdoption = Effect.runPromise(adoptUnloadJournal(() => local, 'world', () => held && !visit.superseded())
       .pipe(Effect.provideService(StoragePort, visit.adoptionStorage(delayed)))).then(() => false, () => true)
@@ -84,8 +147,8 @@ describe('journal adoption interrupted by pagehide', () => {
       let releases = 0
       const page = new EventTarget()
       const visit = createHostWorldVisit({
-        window: { addEventListener: page.addEventListener.bind(page), location: { reload: () => {} } as Location },
-        sessionId: 'world', releaseWorld: () => { releases += 1 },
+        window: { addEventListener: page.addEventListener.bind(page), removeEventListener: page.removeEventListener.bind(page), location: { reload: () => {} } as Location },
+        sessionId: 'world', releaseWorld: async () => { releases += 1 },
       })
       const guarded = visit.adoptionStorage(delayed)
       const write = method === 'commitBatch' ? guarded.commitBatch([])
@@ -112,8 +175,8 @@ describe('journal adoption interrupted by pagehide', () => {
     let releases = 0
     const page = new EventTarget()
     const visit = createHostWorldVisit({
-      window: { addEventListener: page.addEventListener.bind(page), location: { reload: () => {} } as Location },
-      sessionId: 'world', releaseWorld: () => { releases += 1 },
+      window: { addEventListener: page.addEventListener.bind(page), removeEventListener: page.removeEventListener.bind(page), location: { reload: () => {} } as Location },
+      sessionId: 'world', releaseWorld: async () => { releases += 1 },
     })
     const fiber = Effect.runFork(visit.adoptionStorage(delayed).commitBatch([]))
     await entered
@@ -134,9 +197,10 @@ describe('journal adoption interrupted by pagehide', () => {
         addEventListener: ((type: string, listener: EventListener) => {
           if (type === 'pagehide') hide = () => listener(new Event('pagehide'))
         }) as Window['addEventListener'],
+        removeEventListener: (() => {}) as Window['removeEventListener'],
         location: { reload: () => {} } as Location,
       },
-      sessionId: 'world', releaseWorld: () => { releases += 1 },
+      sessionId: 'world', releaseWorld: async () => { releases += 1 },
     })
     visit.beforeRelease(() => { throw new Error('callback failed') })
     expect(hide).toThrow('callback failed')
@@ -178,8 +242,8 @@ describe('journal adoption interrupted by pagehide', () => {
     let held = true
     const page = new EventTarget()
     const visit = createHostWorldVisit({
-      window: { addEventListener: page.addEventListener.bind(page), location: { reload: () => {} } as Location },
-      sessionId: 'world', releaseWorld: () => { held = false },
+      window: { addEventListener: page.addEventListener.bind(page), removeEventListener: page.removeEventListener.bind(page), location: { reload: () => {} } as Location },
+      sessionId: 'world', releaseWorld: async () => { held = false },
     })
     const adoption = Effect.runPromise(adoptUnloadJournal(() => local, 'world', () => held && !visit.superseded())
       .pipe(Effect.provideService(StoragePort, visit.adoptionStorage(delayed)), Effect.result))

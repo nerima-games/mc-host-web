@@ -20,6 +20,8 @@ export type HostWorldVisit = {
   /** True once the page gave the world up: what it holds may be older than the save. */
   readonly superseded: () => boolean
   readonly beforeRelease: (callback: () => void) => void
+  readonly drainWith: (callback: () => Promise<void>) => void
+  readonly dispose: () => Promise<void>
   readonly adoptionStorage: (storage: StorageService) => StorageService
 }
 
@@ -29,51 +31,84 @@ type NewWorld = {
 }
 
 export const createHostWorldVisit = (context: {
-  readonly window: Pick<Window, 'addEventListener' | 'location'>
+  readonly window: Pick<Window, 'addEventListener' | 'removeEventListener' | 'location'>
   readonly sessionId: string
   /** Gives up the lock this tab entered the world with. */
-  readonly releaseWorld: () => void
+  readonly releaseWorld: () => Promise<void>
+  readonly retainPageLifecycle?: () => boolean
   readonly now?: () => number
 }): HostWorldVisit => {
   const { sessionId, now = Date.now } = context
   // The title loads before a closed page's lock is reclaimed, so the page gives it up itself.
   let beforeRelease: (() => void) | undefined
+  let drainSave: (() => Promise<void>) | undefined
   let superseded = false
   let pending = 0
-  let released = false
-  const releaseWhenSettled = (): void => {
-    if (superseded && pending === 0 && !released) {
-      released = true
-      context.releaseWorld()
-    }
-  }
+  let pendingDrained: Promise<void> = Promise.resolve()
+  let resolvePending = (): void => {}
+  let closing: Promise<void> | undefined
+  let ending = false
+  let preservePageShow = false
+  let disposing = false
+  let recordPending = 0
+  let indexClosing = false
+  let writes = Promise.resolve()
   const protectWrite = (write: () => Effect.Effect<void, StorageError>): Effect.Effect<void, StorageError> =>
     Effect.uninterruptible(Effect.suspend(() => {
-      if (superseded) return Effect.fail(new StorageError({ operation: 'commitBatch', cause: 'the page gave the world up to other tabs' }))
+      if (superseded || ending) return Effect.fail(new StorageError({ operation: 'commitBatch', cause: 'the page gave the world up to other tabs' }))
+      if (pending === 0) pendingDrained = new Promise((resolve) => { resolvePending = resolve })
       pending += 1
       return Effect.suspend(write).pipe(Effect.ensuring(Effect.sync(() => {
         pending -= 1
-        releaseWhenSettled()
+        if (pending === 0) resolvePending()
       })))
     }))
-  context.window.addEventListener('pagehide', () => {
+  const close = (): Promise<void> => {
+    if (closing !== undefined) return closing
+    ending = true
+    try {
+      const save = drainSave?.()
+      const release = (): Promise<void> => {
+        superseded = true
+        return context.releaseWorld()
+      }
+      const finish = (): Promise<void> => {
+        indexClosing = true
+        const waits = [recordPending === 0 ? undefined : writes, pending === 0 ? undefined : pendingDrained]
+          .filter((wait): wait is Promise<void> => wait !== undefined)
+        return waits.length === 0 ? release() : Promise.all(waits).then(release)
+      }
+      closing = save === undefined ? finish() : save.then(finish)
+    } catch (error: unknown) {
+      closing = Promise.reject(error)
+    }
+    return closing
+  }
+  const pageHidden = (event: PageTransitionEvent): void => {
+    if (superseded) { if (event.persisted) preservePageShow = true; return }
+    preservePageShow = event.persisted
     try { beforeRelease?.() } finally {
       superseded = true
-      releaseWhenSettled()
+      void close().catch((error: unknown) => console.error('[mc-compose] the world could not be released', error))
     }
-  })
-  context.window.addEventListener('pageshow', (event) => {
-    if (!event.persisted) return
+  }
+  const pageShown = (event: PageTransitionEvent): void => {
+    if (!event.persisted || !preservePageShow) return
     superseded = true
+    context.window.removeEventListener('pageshow', pageShown)
     context.window.location.reload()
-  })
+  }
+  context.window.addEventListener('pagehide', pageHidden)
+  context.window.addEventListener('pageshow', pageShown)
   let visit: { readonly since: number; readonly storage: Context.Context<StoragePort> } | undefined
   let unrecorded: NewWorld | undefined
-  let writes = Promise.resolve()
   // One index update is a read and a write, so updates of the same row must not overlap.
   const enqueue = (write: () => Promise<void>): Promise<void> => {
+    if (superseded || indexClosing) return writes
+    recordPending += 1
     writes = writes.then(write)
       .catch((error: unknown) => console.error('[mc-compose] the world record could not be written', error))
+      .finally(() => { recordPending -= 1 })
     return writes
   }
   const addInterval = (record: typeof extendWorldRecord): Promise<void> => enqueue(async () => {
@@ -91,8 +126,9 @@ export const createHostWorldVisit = (context: {
     unrecorded = undefined
   })
   return {
-    create: (world) => { unrecorded = world },
+    create: (world) => { if (!superseded && !indexClosing) unrecorded = world },
     begin: ({ metadata, savedBefore, storage }) => {
+      if (superseded || indexClosing) return
       const openedAt = now()
       unrecorded = undefined
       visit = { since: openedAt, storage }
@@ -105,9 +141,26 @@ export const createHostWorldVisit = (context: {
     finish: () => addInterval(closeWorldRecord),
     superseded: () => superseded,
     beforeRelease: (callback) => { beforeRelease = callback },
+    drainWith: (callback) => {
+      drainSave = callback
+      if (superseded) void callback().catch((error: unknown) => console.error('[mc-compose] the save could not be stopped', error))
+    },
+    dispose: () => {
+      const completion = close()
+      if (!disposing) {
+        disposing = true
+        const removeListeners = (): void => {
+          if (context.retainPageLifecycle?.()) return
+          context.window.removeEventListener('pagehide', pageHidden)
+          if (!preservePageShow) context.window.removeEventListener('pageshow', pageShown)
+        }
+        void completion.then(removeListeners, () => {})
+      }
+      return completion
+    },
     adoptionStorage: (storage) => ({
       ...storage,
-      get: (key) => Effect.suspend(() => superseded
+      get: (key) => Effect.suspend(() => superseded || ending
         ? Effect.fail(new StorageError({ operation: 'get', cause: 'the page gave the world up to other tabs' }))
         : storage.get(key)),
       commitBatch: (mutations) => protectWrite(() => storage.commitBatch(mutations)),

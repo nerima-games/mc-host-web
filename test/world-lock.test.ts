@@ -13,6 +13,26 @@ const controlWait = () => {
 describe('world locks', () => {
   afterEach(() => { vi.restoreAllMocks() })
 
+  it('waits for the browser request to complete after release', async () => {
+    let finishRequest = (): void => {}
+    const pending = new Promise<void>((resolve) => { finishRequest = resolve })
+    const request = (async (name: string, _options: LockOptions, callback: (lock: Lock | null) => unknown) => {
+      await callback({ name, mode: 'exclusive' })
+      await pending
+    }) as LockManager['request']
+    const release = await holdWorldLock({ request, query: async () => ({}) }, 'a')
+    expect(release).toBeDefined()
+    let confirmed = false
+    const released = release!()
+    expect(release!()).toBe(released)
+    const completion = released.then(() => { confirmed = true })
+    await Promise.resolve()
+    expect(confirmed).toBe(false)
+    finishRequest()
+    await completion
+    expect(confirmed).toBe(true)
+  })
+
   it('reports a held world until it is released', async () => {
     const { locks } = makeWorldLocks()
     const release = await holdWorldLock(locks, 'a')

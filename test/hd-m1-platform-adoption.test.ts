@@ -1,4 +1,4 @@
-import { Context, Effect, Option } from 'effect'
+import { Context, Effect, Exit, Option, Scope } from 'effect'
 import { makeInMemoryStorage, StoragePort, loadWorldIndexEntry, type StorageService } from '@nerima-games/mc-save'
 import { WorldId } from '@nerima-games/mc-kernel'
 import { afterEach, expect, it, vi } from 'vitest'
@@ -21,7 +21,7 @@ vi.mock('../apps/web/settings', async () => {
   const { Effect } = await import('effect')
   return { loadPlayerSettingsForSession: () => Effect.succeed({ settings: {}, failure: undefined }) }
 })
-vi.mock('../apps/web/entrypoints/host-audio-runtime', () => ({ makeHostAudioRuntime: () => ({ audioBackend: {}, audio: {} }) }))
+vi.mock('../apps/web/entrypoints/host-audio-runtime', () => ({ makeHostAudioRuntime: () => ({ audioBackend: {}, audio: { close: async () => {} } }) }))
 
 afterEach(() => { vi.unstubAllGlobals() })
 
@@ -44,32 +44,36 @@ it('does not restore a deleted world when platform adoption resumes after pagehi
 
   let resume = () => {}
   const blocked = new Promise<void>((resolve) => { resume = resolve })
-  let notify = () => {}
-  const entered = new Promise<void>((resolve) => { notify = resolve })
+  const entered = vi.fn()
   let first = true
   fixture.storage = { ...storage, get: (key) => {
     if (!first) return storage.get(key)
     first = false
-    return Effect.promise(() => { notify(); return blocked }).pipe(Effect.andThen(storage.get(key)))
+    return Effect.promise(() => { entered(); return blocked }).pipe(Effect.andThen(storage.get(key)))
   } }
   let held = true
   const page = new EventTarget()
   const visit = createHostWorldVisit({
-    window: { addEventListener: page.addEventListener.bind(page), location: { reload: () => {} } as Location },
-    sessionId: 'world', releaseWorld: () => { held = false },
+    window: { addEventListener: page.addEventListener.bind(page), removeEventListener: page.removeEventListener.bind(page), location: { reload: () => {} } as Location },
+    sessionId: 'world', releaseWorld: async () => { held = false },
   })
   vi.stubGlobal('window', { location: { search: '?session=world' }, localStorage: local })
+  const scope = Effect.runSync(Scope.make())
+  let adapterFailure: unknown
   const oldPage = makePlatformAdapters({
     beginCaptureClick: () => undefined,
+    scope,
+    addFinalizer: (finalizer) => Effect.runSync(Scope.addFinalizer(scope, finalizer)),
+    addAsyncFinalizer: (finalizer) => Effect.runPromise(Scope.addFinalizer(scope, finalizer)),
     storage: { kind: 'indexeddb', factory: {} as IDBFactory },
     worldLockHeld: () => held && !visit.superseded(), adoptionStorage: visit.adoptionStorage,
     route: { kind: 'load', sessionId: 'world' },
     canvas: { setAttribute: () => {} } as unknown as HTMLCanvasElement,
     touchControls: [], allowsPointerLock: () => false, uiModalOpen: () => false,
     pointer: {} as unknown as Parameters<typeof makePlatformAdapters>[0]['pointer'],
-  }).then(() => false, () => true)
+  }).then(() => false, (error: unknown) => { adapterFailure = error; return true })
 
-  await entered
+  await vi.waitFor(() => expect(entered, `adoption head read started; boot failure: ${String(adapterFailure)}`).toHaveBeenCalledOnce())
   page.dispatchEvent(new Event('pagehide'))
   expect(held).toBe(false)
   await Effect.runPromise(Effect.provide(adoptUnloadJournal(() => local, 'world', () => true), direct))
@@ -81,4 +85,5 @@ it('does not restore a deleted world when platform adoption resumes after pagehi
   expect(await oldPage).toBe(true)
   expect(Option.isNone(await Effect.runPromise(Effect.provide(openSession('world'), direct)))).toBe(true)
   expect(Option.isNone(await Effect.runPromise(Effect.provide(loadWorldIndexEntry(WorldId('world')), direct)))).toBe(true)
+  await Effect.runPromise(Scope.close(scope, Exit.void))
 })

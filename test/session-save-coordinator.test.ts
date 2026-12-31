@@ -136,6 +136,35 @@ const deferred = <T>() => {
 }
 
 describe('session save coordinator', () => {
+  it('waits for publication and sweep before quiescing and rejects later saves', async () => {
+    const publication = deferred<void>()
+    const sweep = deferred<void>()
+    const sweepStarted = deferred<void>()
+    let count = 0
+    const coordinator = createSessionSaveCoordinator({
+      archive: savedArchive(),
+      snapshotResidents: async () => [],
+      currentGeneration: () => 0,
+      snapshotState: async () => 0,
+      publish: async () => { if (++count === 2) await publication.promise },
+      sweep: () => { sweepStarted.resolve(); return sweep.promise },
+    })
+    await coordinator.requestSave()
+    const saving = coordinator.requestSave()
+    let settled = false
+    const closing = coordinator.quiesce().then(() => { settled = true })
+    await expect(coordinator.requestSave()).rejects.toThrow('the session is closing')
+    expect(settled).toBe(false)
+    publication.resolve()
+    await saving
+    await sweepStarted.promise
+    expect(settled).toBe(false)
+    sweep.resolve()
+    await closing
+    expect(settled).toBe(true)
+    await coordinator.quiesce()
+  })
+
   it('retains chunks after an aborted publication and drains the queued save independently', async () => {
     const publications: Array<SessionSavePublication<number>> = []
     const firstPublish = deferred<void>()

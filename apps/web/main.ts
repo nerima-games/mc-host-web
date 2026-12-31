@@ -185,7 +185,7 @@ import {
 } from '@nerima-games/mx-multiplayer'
 import { createHostWorldVisit } from './entrypoints/host-world-visit'
 import type { TitleMenu } from './title-menu'
-import { createHostHotDispose, createHostLoading, markHostRunning, requireCanvas, requireElement, initializeHostSessionControls, startHost, startHostSessionDisplay } from './entrypoints/host-boot'
+import { createHostHotDispose, createHostLoading, markHostRunning, requireCanvas, requireElement, initializeHostSessionControls, retainFailedVisit, startHost, startHostSessionDisplay } from './entrypoints/host-boot'
 import { isGameplayHoeItem, isGameplayIgnitionItem, isGameplayUseItemType, isPlaceableGameplayItem, type GameplayItemType } from './entrypoints/host-items'
 import { clampDelta, FIRST_FRAME_SECS, JUMP_SPEED_M_PER_S, PLAYER_STEP_HEIGHT_M, SPRINT_SPEED_M_PER_S, WALK_SPEED_M_PER_S } from './entrypoints/host-tuning'
 import { bindPlayerListKey, createHostNetOverlay, probeMultiplayerServer } from './entrypoints/host-net-overlay'
@@ -246,7 +246,7 @@ import { createHostNetworkVehicles, portalUseOnFoot } from './entrypoints/host-n
 import { createHostVehicleState, createHostVehicles } from './entrypoints/host-vehicles'
 import { createHostPhysics, resetHostSimState } from './entrypoints/host-physics'
 import { createHostEnvironmentalContacts } from './entrypoints/host-environmental-contacts'
-import { closeHostAudio, initializeHostMusic, installHostAudioListener } from './entrypoints/host-audio'
+import { initializeHostMusic, installHostAudioListener } from './entrypoints/host-audio'
 import {
   configureHostWorldCanvas,
   createHostDebugOverlay,
@@ -444,6 +444,8 @@ const bootGame = async (
 ): Promise<void> => {
   const gameplayScope = Effect.runSync(Scope.make())
   const gameplayScopeOwner = createHostScopeOwner(gameplayScope)
+  let releaseVisit = (): Promise<void> => releaseWorld()
+  Effect.runSync(Scope.addFinalizer(gameplayScope, Effect.promise(() => releaseVisit())))
   let disposeEarlyQa: (() => void) | undefined
   try {
   disposeStartupQa?.()
@@ -466,16 +468,20 @@ const bootGame = async (
     earlyQa = Reflect.get(globalThis, QA_GLOBAL_KEY) as QaDispatchTransport
   }
   const gameShellFocus = startHostSessionDisplay(gameShell, route, hostLoading)
-  const worldVisit = createHostWorldVisit({ window, sessionId, releaseWorld })
+  const worldVisit = createHostWorldVisit({ window, sessionId, releaseWorld, retainPageLifecycle: () => retainFailedVisit(document.body, startup.crashed()) })
+  releaseVisit = worldVisit.dispose
   const canvas = requireCanvas('game-canvas')
   const screenshots = installHostScreenshots(canvas)
+  Effect.runSync(Scope.addFinalizer(gameplayScope, Effect.sync(screenshots.dispose)))
   const disposeHudToggle = installHostHudToggle(canvas)
+  Effect.runSync(Scope.addFinalizer(gameplayScope, Effect.sync(disposeHudToggle)))
   const hudParent = requireElement('hud-root')
   const saveIndicatorContainer = requireElement('save-indicator-root')
   const saveIndicator = createSaveIndicator(document, saveIndicatorContainer, {
     retry: () => requestBackgroundFlush(),
     exportFile: () => { void exportWorld() },
   })
+  Effect.runSync(Scope.addFinalizer(gameplayScope, Effect.sync(saveIndicator.dispose)))
   // Input and settings exist later in this boot; the freeze reads them only when it runs.
   const captureFreeze = createHostCaptureFreeze({
     clock: screensClock,
@@ -484,6 +490,7 @@ const bootGame = async (
     refreshSettingsPersistence: () => settingsView.refreshPersistence(),
   })
   const notSavingBadge = createNotSavingBadge(document, gameShell)
+  Effect.runSync(Scope.addFinalizer(gameplayScope, Effect.sync(notSavingBadge.dispose)))
   const hostQuit = createHostQuit({
     document,
     window,
@@ -509,6 +516,7 @@ const bootGame = async (
     schedule: (callback, delay) => window.setTimeout(callback, delay),
     cancel: (timer) => window.clearTimeout(timer),
   })
+  Effect.runSync(Scope.addFinalizer(gameplayScope, Effect.sync(hostQuit.dispose)))
   const hostSaveIndicator = createHostSaveIndicator({
     render: saveIndicator.render,
     language: () => playerSettingsWrites.applied.language,
@@ -517,6 +525,7 @@ const bootGame = async (
     cancel: (timer) => window.clearTimeout(timer),
     shouldRender: captureFreeze.shouldRender,
   })
+  Effect.runSync(Scope.addFinalizer(gameplayScope, Effect.sync(hostSaveIndicator.dispose)))
   const captionsParent = requireElement('sound-captions')
   const inventoryParent = requireElement('inventory-root')
   const tradeParent = requireElement('trade-root')
@@ -557,7 +566,8 @@ const bootGame = async (
   let paused = false
 
   const { touchControls, touchAvailable } = createHostTouchControls(gameShell)
-  installHostTouchLook(touchLookSurface, inputState.touchLook.get, inputState.touchLook.set)
+  const disposeTouchLook = installHostTouchLook(touchLookSurface, inputState.touchLook.get, inputState.touchLook.set)
+  Effect.runSync(Scope.addFinalizer(gameplayScope, Effect.sync(disposeTouchLook)))
 
   // -------------------------------------------------------------------------
   // 1. Platform adapters
@@ -573,6 +583,7 @@ const bootGame = async (
     return () => window.clearTimeout(handle)
   })
   const nativeMouse = createHostMouseDown(canvas, inputState.nativeInputQueue.get, inputState.nativeInputQueue.set, pointer)
+  Effect.runSync(Scope.addFinalizer(gameplayScope, Effect.sync(nativeMouse.dispose)))
   const releasePointerForOverlay = (): void => {
     if (document.pointerLockElement !== canvas) return
     pointer.send({ _tag: 'ReleaseForUi' })
@@ -598,14 +609,19 @@ const bootGame = async (
     },
     quitToTitle: () => window.location.assign('./'),
   })
-  // Keeps typed text from reaching the game's own key handlers.
+  const stopInputPropagation = (event: Event): void => {
+    if (event.target instanceof HTMLInputElement) event.stopPropagation()
+  }
   for (const eventName of ['keydown', 'keyup', 'mousedown'] as const) {
-    sessionOverlayParent.addEventListener(eventName, (event) => {
-      if (event.target instanceof HTMLInputElement) event.stopPropagation()
-    })
+    sessionOverlayParent.addEventListener(eventName, stopInputPropagation)
+    Effect.runSync(Scope.addFinalizer(gameplayScope, Effect.sync(() => sessionOverlayParent.removeEventListener(eventName, stopInputPropagation))))
   }
   bindPlayerListKey({
-    on: (type, listener) => window.addEventListener(type, (event) => listener(event as KeyboardEvent)),
+    on: (type, listener) => {
+      const handle = (event: Event): void => listener(event as KeyboardEvent)
+      window.addEventListener(type, handle)
+      Effect.runSync(Scope.addFinalizer(gameplayScope, Effect.sync(() => window.removeEventListener(type, handle))))
+    },
     capturing: () => multiplayer !== undefined && document.pointerLockElement === canvas,
     hold: netOverlay.holdPlayerList,
   })
@@ -613,8 +629,12 @@ const bootGame = async (
     isOpen: () => sessionOverlays.modal.isOpen() || netOverlay.modal.isOpen(),
     dismiss: () => { (netOverlay.modal.isOpen() ? netOverlay : sessionOverlays).modal.dismiss() },
   }
-  startup.watchContextLoss(canvas)
+  const disposeContextLoss = startup.watchContextLoss(canvas)
+  Effect.runSync(Scope.addFinalizer(gameplayScope, Effect.sync(disposeContextLoss)))
   const adapters = await makePlatformAdapters({
+    scope: gameplayScope,
+    addFinalizer: (finalizer) => Effect.runSync(Scope.addFinalizer(gameplayScope, finalizer)),
+    addAsyncFinalizer: (finalizer) => Effect.runPromise(Scope.addFinalizer(gameplayScope, finalizer)),
     beginCaptureClick: nativeMouse.beginCaptureClick,
     storage,
     worldLockHeld: () => releaseWorld.held() && !worldVisit.superseded(),
@@ -630,7 +650,6 @@ const bootGame = async (
     runStorage,
     settingsWrites,
     audio,
-    endAudio,
     weatherAudio,
     queueEndAudio,
     placementAudio,
@@ -641,7 +660,6 @@ const bootGame = async (
     initialDimension,
     inputContext,
     redstoneRuntime,
-    atlasTexture,
     softwareRenderer,
     worldRenderer,
   } = adapters
@@ -657,6 +675,7 @@ const bootGame = async (
     now: () => performance.now(),
     rejoined,
   })
+  Effect.runSync(Scope.addFinalizer(gameplayScope, Effect.sync(notifications.dispose)))
   const onboarding = installHostOnboarding(sessionOnboarding, () => playerSettingsWrites.applied.bindings)
   const onboardingGuide = installHostOnboardingGuide({
     parent: sessionOnboarding,
@@ -665,6 +684,7 @@ const bootGame = async (
   })
   const music = initializeHostMusic(adapters.audioBackend, failBoot)
   if (music === undefined) return
+  Effect.runSync(Scope.addFinalizer(gameplayScope, music.stop))
 
   type Dimension = SessionState['dimension']
 
@@ -751,6 +771,7 @@ const bootGame = async (
     gpu: gpuFrameTimer,
     quality: adapters.graphicsQuality.preset,
   })
+  Effect.runSync(Scope.addFinalizer(gameplayScope, Effect.sync(disposeDebugOverlay)))
   let debugObservation: DebugTargetObservation | undefined
   const readDebugTarget = () => Effect.gen(function* () {
     const targeted = yield* targetedBlock()
@@ -995,19 +1016,23 @@ const bootGame = async (
     loadedSession: Option.isSome(loadedSession),
     journalStorage: () => window.localStorage,
     journalPersistent: storage.kind !== 'memory',
-    worldLockHeld: releaseWorld.held,
+    worldLockHeld: () => releaseWorld.held() && !worldVisit.superseded(),
     journalEnabled: () => storage.kind !== 'memory' && !savingSuspended && !startup.crashed(),
     finishFrame: () => finishBrowserFrame?.(),
     superseded: worldVisit.superseded,
     onPublished: () => { worldVisit.saved(); t1History?.published() },
     // Only a creation URL changes: a load URL can carry a multiplayer query to keep.
     // A world held in memory does not outlive the page, so no load URL can open it.
-    ...(route.kind === 'create' && storage.kind !== 'memory' ? { onFirstPublished: () => window.history.replaceState(null, '', keepMultiplayerQuery(sessionHref(sessionId), window.location.search)) } : {}),
+    ...(route.kind === 'create' && storage.kind !== 'memory' ? { onFirstPublished: () => {
+      if (!worldVisit.superseded()) window.history.replaceState(null, '', keepMultiplayerQuery(sessionHref(sessionId), window.location.search))
+    } } : {}),
   })
   discardJournal = saveCoordinator.discardJournal
   worldVisit.beforeRelease(saveCoordinator.pagehide)
+  worldVisit.drainWith(saveCoordinator.quiesce)
   const worldExportNotice = createWorldExportNotice(document, saveIndicator.root)
-  clearOnSaveStateChange(saveIndicatorContainer, () => worldExportNotice(''))
+  const stopWatchingSaveState = clearOnSaveStateChange(saveIndicatorContainer, () => worldExportNotice(''))
+  Effect.runSync(Scope.addFinalizer(gameplayScope, Effect.sync(stopWatchingSaveState)))
   const exportWorld = createHostWorldExport({
     capture: saveCoordinator.capture,
     sessionId,
@@ -1180,6 +1205,7 @@ const bootGame = async (
   let blockBreakCounters: BlockBreakCounters = EMPTY_BLOCK_BREAK_COUNTERS
   let placementsRequested = 0
   window.addEventListener('mousedown', nativeMouse.mouseDown, true)
+  Effect.runSync(Scope.addFinalizer(gameplayScope, Effect.sync(() => window.removeEventListener('mousedown', nativeMouse.mouseDown, true))))
   let nextItemUseRequestId = 0
   let nextBlockUseRequestId = 0
   let nextBlockPlacementRequestId = 0
@@ -2315,7 +2341,6 @@ const bootGame = async (
     requestAutomaticFlush: () => automaticSave(() => requestBackgroundFlush('periodic')),
     writeJournal: saveCoordinator.writeJournal,
     hasUnsavedChanges: () => hostSave.dirtyGeneration.get() > hostSave.savedGeneration.get(),
-    disposeSaveIndicator: () => { hostSaveIndicator.dispose(); saveIndicator.dispose(); notifications.dispose(); notSavingBadge.dispose() },
     resetTouchInput,
     getStopBrowserPreview: () => stopBrowserPreview,
     closeFrameBoundary: frameBoundary.close,
@@ -2323,25 +2348,16 @@ const bootGame = async (
     leaveMultiplayer: () => leaveHostMultiplayer(multiplayer),
     pauseMenu,
     settingsView,
-    endAudio,
-    weatherAudio,
-    clearPendingThunder: adapters.clearPendingThunder,
-    removeNativeMouseDown: () => {
-      window.removeEventListener('mousedown', nativeMouse.mouseDown, true)
-      nativeMouse.dispose()
-    },
     disposeQaSurface: qaTeardown.dispose,
-    disposeWorldRenderer: () => {
+    disposeFeedback: () => {
       Effect.runSync(hitFeedback.dispose)
       crosshairFeedback.dispose()
-      Effect.runSync(worldRenderer.dispose)
     },
-    disposeAtlasTexture: () => { atlasTexture.dispose() },
-    closeAudio: () => closeHostAudio(music, audio),
     registerHotDispose: createHostHotDispose((import.meta as ImportMeta & {
       readonly hot?: { readonly dispose: (handler: () => void) => void }
     }).hot),
   })
+  Effect.runSync(Scope.addFinalizer(gameplayScope, Effect.sync(() => { disposeMultiplayer(); disposeRuntime() })))
 
   // -------------------------------------------------------------------------
   // 6. The frame
@@ -2827,8 +2843,6 @@ const bootGame = async (
     stopPreview: () => { void stopBrowserPreview?.() },
     bootOwnsGameplayScope: gameplayScopeOwner.owned,
     gameplayScope,
-    disposeScreenshots: () => { screenshots.dispose(); disposeHudToggle() },
-    disposeDebugOverlay,
     disposeQaSurface: qaTeardown.dispose,
     tick,
     requestBackgroundFlush,

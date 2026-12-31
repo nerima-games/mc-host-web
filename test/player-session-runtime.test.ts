@@ -51,21 +51,23 @@ const lifecycleContext = () => {
         listener: EventListenerOrEventListenerObject,
         options?: boolean | AddEventListenerOptions,
       ) => documentEvents.addEventListener(type, listener, options)),
+      removeEventListener: vi.fn<Document['removeEventListener']>((type: string, listener: EventListenerOrEventListenerObject, options?: boolean | EventListenerOptions) => documentEvents.removeEventListener(type, listener, options)),
     },
     window: {
       setInterval: vi.fn<Window['setInterval']>(() => 1),
+      clearInterval: vi.fn(),
       addEventListener: vi.fn<Window['addEventListener']>((
         type: string,
         listener: EventListenerOrEventListenerObject,
         options?: boolean | AddEventListenerOptions,
       ) => windowEvents.addEventListener(type, listener, options)),
+      removeEventListener: vi.fn<Window['removeEventListener']>((type: string, listener: EventListenerOrEventListenerObject, options?: boolean | EventListenerOptions) => windowEvents.removeEventListener(type, listener, options)),
     },
     autosaveIntervalMs: 1000,
     requestBackgroundFlush: vi.fn(),
     requestAutomaticFlush: vi.fn(),
     writeJournal: vi.fn<PlayerLifecycleContext['writeJournal']>(() => 'ignored'),
     hasUnsavedChanges: () => false,
-    disposeSaveIndicator: vi.fn(),
     resetTouchInput: vi.fn(),
     getStopBrowserPreview: () => undefined,
     closeFrameBoundary: vi.fn(),
@@ -73,14 +75,8 @@ const lifecycleContext = () => {
     leaveMultiplayer: vi.fn(),
     pauseMenu: { destroy: vi.fn(() => disposalOrder.push('pause')) },
     settingsView: { dispose: vi.fn(() => disposalOrder.push('settings')) },
-    endAudio: { dispose: vi.fn() },
-    weatherAudio: { dispose: vi.fn() },
-    clearPendingThunder: vi.fn(),
-    removeNativeMouseDown: vi.fn(),
     disposeQaSurface: vi.fn(() => disposalOrder.push('qa')),
-    disposeWorldRenderer: vi.fn(() => disposalOrder.push('renderer')),
-    disposeAtlasTexture: vi.fn(),
-    closeAudio: vi.fn(),
+    disposeFeedback: vi.fn(() => disposalOrder.push('renderer')),
     registerHotDispose: createHostHotDispose({ dispose: (callback) => { hotDisposeCallbacks.push(callback) } }),
   }
   return {
@@ -94,6 +90,22 @@ const lifecycleContext = () => {
 }
 
 describe('player session runtime', () => {
+  it('stops session event handling and autosave after disposal', () => {
+    const harness = lifecycleContext()
+    const runtime = installPlayerLifecycle(harness.context)
+    harness.hideDocument()
+    runtime.disposeRuntime()
+    harness.documentEvents.dispatchEvent(new Event('visibilitychange'))
+    harness.windowEvents.dispatchEvent(new Event('beforeunload', { cancelable: true }))
+    harness.windowEvents.dispatchEvent(new Event('blur'))
+    harness.windowEvents.dispatchEvent(new Event('pagehide'))
+    expect(harness.context.window.clearInterval).toHaveBeenCalledExactlyOnceWith(1)
+    expect(harness.context.writeJournal).not.toHaveBeenCalled()
+    expect(harness.context.requestBackgroundFlush).not.toHaveBeenCalled()
+    expect(harness.context.resetTouchInput).not.toHaveBeenCalled()
+    expect(harness.context.closeFrameBoundary).not.toHaveBeenCalled()
+  })
+
   it.each([
     ['written', true, false],
     ['failed', true, true],
@@ -409,7 +421,7 @@ describe('player session runtime', () => {
     runtime.disposeRuntime()
     for (const callback of harness.hotDisposeCallbacks) callback()
     expect(harness.context.disposeQaSurface).toHaveBeenCalledTimes(1)
-    expect(harness.context.disposeWorldRenderer).toHaveBeenCalledTimes(1)
+    expect(harness.context.disposeFeedback).toHaveBeenCalledTimes(1)
     expect(harness.disposalOrder).toEqual(['qa', 'pause', 'settings', 'renderer'])
     expect(harness.context.leaveMultiplayer).toHaveBeenCalledTimes(1)
   })
@@ -427,12 +439,11 @@ describe('player session runtime', () => {
     harness.windowEvents.dispatchEvent(finalPagehide)
     expect(harness.context.disposeQaSurface).toHaveBeenCalledTimes(1)
     expect(harness.context.leaveMultiplayer).toHaveBeenCalledTimes(1)
-    expect(harness.context.requestBackgroundFlush).toHaveBeenCalledTimes(3)
+    expect(harness.context.requestBackgroundFlush).toHaveBeenCalledTimes(2)
     harness.hideDocument()
     harness.documentEvents.dispatchEvent(new Event('visibilitychange'))
     harness.windowEvents.dispatchEvent(new Event('blur'))
-    expect(harness.context.resetTouchInput).toHaveBeenCalledWith('visibility-hidden')
-    expect(harness.context.resetTouchInput).toHaveBeenCalledWith('blur')
+    expect(harness.context.resetTouchInput).not.toHaveBeenCalled()
   })
 
   it('closes the boundary before releasing runtime resources on pagehide and HMR', () => {
@@ -443,7 +454,7 @@ describe('player session runtime', () => {
       else for (const callback of harness.hotDisposeCallbacks) callback()
       expect(harness.context.closeFrameBoundary).toHaveBeenCalledOnce()
       expect(vi.mocked(harness.context.closeFrameBoundary).mock.invocationCallOrder[0])
-        .toBeLessThan(vi.mocked(harness.context.disposeWorldRenderer).mock.invocationCallOrder[0] ?? 0)
+        .toBeLessThan(vi.mocked(harness.context.disposeFeedback).mock.invocationCallOrder[0] ?? 0)
     }
   })
 })

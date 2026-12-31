@@ -430,6 +430,22 @@ describe('host startup errors', () => {
     }))
   })
 
+  it('releases a context-loss hold and its timer when the session ends', () => {
+    vi.useFakeTimers()
+    const { startup } = makeStartup()
+    const session = hooks(async () => {})
+    startup.attachSession(session)
+    const canvas = new EventTarget()
+    const dispose = startup.watchContextLoss(canvas as HTMLCanvasElement)
+    canvas.dispatchEvent(new Event('webglcontextlost'))
+    dispose()
+    canvas.dispatchEvent(new Event('webglcontextlost'))
+    vi.advanceTimersByTime(60_000)
+    expect(session.hold).toHaveBeenCalledOnce()
+    expect(session.release).toHaveBeenCalledOnce()
+    expect(views.startup?.render).not.toHaveBeenCalled()
+  })
+
   it.each([
     ['another version is published', '2.0.0', 1],
     ['the same version is published', '1.0.0', 0],

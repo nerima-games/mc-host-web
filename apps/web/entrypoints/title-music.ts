@@ -12,7 +12,7 @@ import type { PlayerSettingsV1 } from '../settings'
 // One mc-sim game tick.
 const UPDATE_INTERVAL_MS = 50
 
-const appendCredits = (document: Document, parent: HTMLElement): void => {
+const appendCredits = (document: Document, parent: HTMLElement): (() => void) => {
   const credits = document.createElement('p')
   credits.className = 'title-credits'
   for (const [label, href] of [['Music credits', MUSIC_CREDITS_URL], ['Music license', MUSIC_LICENSE_URL]] as const) {
@@ -24,20 +24,17 @@ const appendCredits = (document: Document, parent: HTMLElement): void => {
     credits.append(link)
   }
   parent.append(credits)
+  return () => credits.remove()
 }
 
-/**
- * The title screen is its own page load, so it owns an audio backend that lives
- * until the page is left.
- */
 export const startTitleMusic = (context: {
   readonly document: Document
   readonly window: Window
   readonly parent: HTMLElement
   readonly readSettings: () => Pick<PlayerSettingsV1, 'audioEnabled' | 'masterVolume'>
-}): (() => void) => {
+}): (() => Promise<void>) => {
   const { document, window, readSettings } = context
-  appendCredits(document, context.parent)
+  const removeCredits = appendCredits(document, context.parent)
   const backend = Effect.runSync(makeWebAudioBackend({
     global: globalThis,
     initialMasterGain: AudioVolume(0),
@@ -47,7 +44,12 @@ export const startTitleMusic = (context: {
   const setup = setUpHostMusic(backend, (scene, files) => reportMusicLoadFailure(document, scene, files))
   if (setup._tag === 'failed') {
     console.error('[mc-compose] music asset decoding failed', setup.failure)
-    return () => { Effect.runSync(backend.dispose) }
+    let closing: Promise<void> | undefined
+    return () => {
+      removeCredits()
+      closing ??= Effect.runPromise(backend.dispose)
+      return closing
+    }
   }
   const { music } = setup
   // Browsers start audio only from a user gesture, and a touch counts on
@@ -81,22 +83,23 @@ export const startTitleMusic = (context: {
     )
   })
   const interval = window.setInterval(() => { Effect.runSync(update) }, UPDATE_INTERVAL_MS)
-  let disposed = false
-  const dispose = (): void => {
-    if (disposed) return
-    disposed = true
+  let closing: Promise<void> | undefined
+  const dispose = (): Promise<void> => {
+    if (closing !== undefined) return closing
     window.clearInterval(interval)
     window.removeEventListener('pagehide', handlePageHide)
     document.removeEventListener('pointerdown', unlock, true)
     document.removeEventListener('pointerup', unlock, true)
     document.removeEventListener('keydown', unlock, true)
     Effect.runSync(music.stop)
-    void Effect.runPromise(backend.dispose)
+    removeCredits()
+    closing = Effect.runPromise(backend.dispose)
+    return closing
   }
   // A page kept in the back/forward cache resumes its timers, so it only stops.
   const handlePageHide = (event: PageTransitionEvent): void => {
     if (event.persisted) Effect.runSync(music.stop)
-    else dispose()
+    else void dispose()
   }
   window.addEventListener('pagehide', handlePageHide)
   return dispose

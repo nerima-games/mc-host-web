@@ -164,7 +164,6 @@ export type PlatformAdapters = {
   readonly endAudio: EndAudioController
   readonly weatherAudio: WeatherAudioController
   readonly drainEndAudioEvents: () => EndAudioEvent[]
-  readonly clearPendingThunder: () => void
   readonly queueEndAudio: (kind: EndAudioEvent['kind'], position: Vec3) => void
   readonly placementAudio: PlacementAudioLatch
   readonly loadedSession: Option.Option<SessionHead>
@@ -218,6 +217,9 @@ export const isSoftwareRenderer = (context: WebGL2RenderingContext | WebGLRender
 
 export const makePlatformAdapters = async (deps: {
   readonly route: SessionRoute
+  readonly scope: Effect.Success<ReturnType<typeof Scope.make>>
+  readonly addFinalizer: (finalizer: Effect.Effect<void>) => void
+  readonly addAsyncFinalizer: (finalizer: Effect.Effect<void>) => Promise<void>
   readonly canvas: HTMLCanvasElement
   readonly touchControls: ReadonlyArray<TouchControlTarget>
   readonly allowsPointerLock: () => boolean
@@ -232,10 +234,7 @@ export const makePlatformAdapters = async (deps: {
   const { sessionId } = route
   const creationMetadata = route.kind === 'create' ? route.metadata : undefined
 
-  // The scope stays open for the life of the page ON PURPOSE. `browserInputLayer`
-  // is `Layer.scoped` and removes its listeners when the scope closes; closing
-  // it here would install the listeners and immediately take them away.
-  const scope = Effect.runSync(Scope.make())
+  const { scope } = deps
   const storageContext = await Effect.runPromise(
     Effect.provideService(
       Layer.build(hostStorageLayer(deps.storage, DATABASE_NAME)),
@@ -261,6 +260,7 @@ export const makePlatformAdapters = async (deps: {
     listener: () => readAudioListener(),
     listenerForward: () => readAudioListenerForward(),
   })
+  await deps.addAsyncFinalizer(Effect.promise(() => audio.close()))
   canvas.setAttribute('data-audio-samples', String(sampleManifest.size))
   const endAudio = makeEndAudioController({
     createLoop: (_kind, initialGain) => Effect.runSync(audioBackend.playTone({
@@ -277,8 +277,10 @@ export const makePlatformAdapters = async (deps: {
     playFallback: (request) => Effect.runSync(audioBackend.playTone({ ...request, loop: false })),
     release: () => {},
   })
+  deps.addFinalizer(Effect.sync(() => endAudio.dispose()))
   const { port: weatherPort, clearPendingThunder } = makeWeatherAudioPort(audioBackend)
   const weatherAudio = makeWeatherAudioController(weatherPort)
+  deps.addFinalizer(Effect.sync(() => { weatherAudio.dispose(); clearPendingThunder() }))
   let nextEndAudioEventId = 0
   const pendingEndAudioEvents: EndAudioEvent[] = []
   const queueEndAudio = (kind: EndAudioEvent['kind'], position: Vec3): void => {
@@ -354,10 +356,15 @@ export const makePlatformAdapters = async (deps: {
     beginCaptureClick: deps.beginCaptureClick,
     unlockAudio: () => audio.unlock(),
   })
-  canvas.addEventListener('click', enterGame)
-  canvas.addEventListener('keydown', (event) => {
+  const unlockOnKey = (event: KeyboardEvent): void => {
     if (event.isTrusted) audio.unlock()
-  })
+  }
+  canvas.addEventListener('click', enterGame)
+  canvas.addEventListener('keydown', unlockOnKey)
+  deps.addFinalizer(Effect.sync(() => {
+    canvas.removeEventListener('click', enterGame)
+    canvas.removeEventListener('keydown', unlockOnKey)
+  }))
   // F3 uses the canvas keyboard target that F2 uses and leaves pointer lock as it is.
   const bindDebugOverlayToggle = (toggle: () => void): (() => void) => {
     const handleKey = (event: KeyboardEvent): void => {
@@ -419,6 +426,7 @@ export const makePlatformAdapters = async (deps: {
     throw new PlatformAdapterBootFailure(terrainAtlasResult.failure)
   }
   const atlasTexture = terrainAtlasResult.success
+  deps.addFinalizer(Effect.sync(() => atlasTexture.dispose()))
   canvas.setAttribute(
     'data-atlas-filtering',
     atlasTexture.minFilter === THREE.NearestMipmapLinearFilter && atlasTexture.mipmaps.length > 1
@@ -526,6 +534,7 @@ export const makePlatformAdapters = async (deps: {
       { dimension: initialDimension },
     ),
   )
+  await deps.addAsyncFinalizer(worldRenderer.dispose)
 
   let previousFrameSecs: number | undefined
   const advanceRenderFrame = ({ nowSecs, camera, timeOfDay, moonPhase, dimension }: RenderFrameInput): Effect.Effect<void> =>
@@ -560,9 +569,11 @@ export const makePlatformAdapters = async (deps: {
   // The canvas is the host's element and its SIZE is the host's business, so
   // the resize listener is here rather than in mc-render — mc-render ships no
   // `lib.DOM` and could not add one.
-  window.addEventListener('resize', () => {
+  const resize = (): void => {
     Effect.runSync(worldRenderer.resize(canvas.clientWidth, canvas.clientHeight))
-  })
+  }
+  window.addEventListener('resize', resize)
+  deps.addFinalizer(Effect.sync(() => window.removeEventListener('resize', resize)))
 
   return {
     enterGame,
@@ -582,7 +593,6 @@ export const makePlatformAdapters = async (deps: {
     endAudio,
     weatherAudio,
     drainEndAudioEvents: (): EndAudioEvent[] => pendingEndAudioEvents.splice(0),
-    clearPendingThunder,
     queueEndAudio,
     placementAudio,
     loadedSession,

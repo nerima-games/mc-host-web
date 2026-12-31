@@ -117,14 +117,13 @@ export type PlayerSessionRuntimeContext = {
 }
 
 export type PlayerLifecycleContext = {
-  readonly document: Pick<Document, 'addEventListener' | 'visibilityState'>
-  readonly window: Pick<Window, 'setInterval' | 'addEventListener'>
+  readonly document: Pick<Document, 'addEventListener' | 'removeEventListener' | 'visibilityState'>
+  readonly window: Pick<Window, 'setInterval' | 'clearInterval' | 'addEventListener' | 'removeEventListener'>
   readonly autosaveIntervalMs: number
   readonly requestBackgroundFlush: () => void
   readonly requestAutomaticFlush: () => void
   readonly writeJournal: () => 'written' | 'failed' | 'reserved' | 'ignored'
   readonly hasUnsavedChanges: () => boolean
-  readonly disposeSaveIndicator: () => void
   readonly resetTouchInput: (reason: TouchLookResetReason) => void
   readonly getStopBrowserPreview: () => (() => Promise<void>) | undefined
   readonly closeFrameBoundary: () => void
@@ -132,14 +131,8 @@ export type PlayerLifecycleContext = {
   readonly leaveMultiplayer: () => void
   readonly pauseMenu: { readonly destroy: () => void }
   readonly settingsView: { readonly dispose: () => void }
-  readonly endAudio: { readonly dispose: () => void }
-  readonly weatherAudio: { readonly dispose: () => void }
-  readonly clearPendingThunder: () => void
-  readonly removeNativeMouseDown: () => void
   readonly disposeQaSurface: () => void
-  readonly disposeWorldRenderer: () => void
-  readonly disposeAtlasTexture: () => void
-  readonly closeAudio: () => void
+  readonly disposeFeedback: () => void
   readonly registerHotDispose: (callback: () => void) => void
 }
 
@@ -305,10 +298,11 @@ export const installPlayerQaSurface = (
 }
 
 export const installPlayerLifecycle = (context: PlayerLifecycleContext): PlayerLifecycleRuntime => {
-  context.window.setInterval(context.requestAutomaticFlush, context.autosaveIntervalMs)
-  context.window.addEventListener('beforeunload', (event) => {
+  const autosave = context.window.setInterval(context.requestAutomaticFlush, context.autosaveIntervalMs)
+  const beforeUnload = (event: BeforeUnloadEvent): void => {
     if (context.writeJournal() === 'failed' && context.hasUnsavedChanges()) event.preventDefault()
-  })
+  }
+  context.window.addEventListener('beforeunload', beforeUnload)
   let multiplayerDisposeStarted = false
   const disposeMultiplayer = (): void => {
     if (!context.hasMultiplayer() || multiplayerDisposeStarted) return
@@ -319,35 +313,36 @@ export const installPlayerLifecycle = (context: PlayerLifecycleContext): PlayerL
   const disposeRuntime = (): void => {
     if (runtimeDisposed) return
     runtimeDisposed = true
-    context.disposeSaveIndicator()
+    context.window.clearInterval(autosave)
+    context.window.removeEventListener('beforeunload', beforeUnload)
+    context.document.removeEventListener('visibilitychange', visibilityChanged)
+    context.window.removeEventListener('blur', blurred)
+    context.window.removeEventListener('pagehide', pageHidden)
     context.disposeQaSurface()
     context.pauseMenu.destroy()
     context.settingsView.dispose()
-    context.endAudio.dispose()
-    context.weatherAudio.dispose()
-    context.clearPendingThunder()
-    context.removeNativeMouseDown()
-    context.disposeWorldRenderer()
-    context.disposeAtlasTexture()
-    context.closeAudio()
+    context.disposeFeedback()
   }
-  context.document.addEventListener('visibilitychange', () => {
+  const visibilityChanged = (): void => {
     if (context.document.visibilityState === 'hidden') {
       context.writeJournal()
       context.resetTouchInput('visibility-hidden')
       context.requestBackgroundFlush()
     }
-  })
-  context.window.addEventListener('blur', () => context.resetTouchInput('blur'))
+  }
+  const blurred = (): void => context.resetTouchInput('blur')
   // IndexedDB cannot be made synchronous during pagehide; this is best-effort.
   // Periodic publication persists advancing time and weather without gameplay mutations.
-  context.window.addEventListener('pagehide', (event) => {
+  const pageHidden = (event: PageTransitionEvent): void => {
     context.requestBackgroundFlush()
     context.closeFrameBoundary()
     void context.getStopBrowserPreview()?.()
     disposeMultiplayer()
     if (!event.persisted) disposeRuntime()
-  })
+  }
+  context.document.addEventListener('visibilitychange', visibilityChanged)
+  context.window.addEventListener('blur', blurred)
+  context.window.addEventListener('pagehide', pageHidden)
   context.registerHotDispose(() => {
     context.closeFrameBoundary()
     void context.getStopBrowserPreview()?.()

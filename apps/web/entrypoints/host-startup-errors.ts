@@ -45,7 +45,7 @@ export type HostStartup = {
   /** True when quitting would discard the world; the failed save with its export is then shown. */
   readonly refuseUnsavedQuit: () => boolean
   readonly watchUncaughtErrors: () => void
-  readonly watchContextLoss: (canvas: HTMLCanvasElement) => void
+  readonly watchContextLoss: (canvas: HTMLCanvasElement) => () => void
   readonly watchVersion: () => void
 }
 
@@ -337,18 +337,27 @@ export const createHostStartup = (context: HostStartupContext): HostStartup => {
     void otherVersionPublished().then((replaced) => { if (replaced) show({ kind: 'updated' }) })
   })
 
-  const watchContextLoss = (canvas: HTMLCanvasElement): void => {
+  const watchContextLoss = (canvas: HTMLCanvasElement): (() => void) => {
     let deadline: number | undefined
     let release: (() => void) | undefined
-    canvas.addEventListener('webglcontextlost', () => {
+    const lost = (): void => {
       release = session?.hold('restoring-display')
       deadline = window.setTimeout(() => crash('context-lost'), CONTEXT_RESTORE_DEADLINE_MS)
-    })
-    canvas.addEventListener('webglcontextrestored', () => {
+    }
+    const restored = (): void => {
       window.clearTimeout(deadline)
       release?.()
       release = undefined
-    })
+    }
+    canvas.addEventListener('webglcontextlost', lost)
+    canvas.addEventListener('webglcontextrestored', restored)
+    return () => {
+      canvas.removeEventListener('webglcontextlost', lost)
+      canvas.removeEventListener('webglcontextrestored', restored)
+      window.clearTimeout(deadline)
+      release?.()
+      release = undefined
+    }
   }
 
   const watchVersion = (): void => {

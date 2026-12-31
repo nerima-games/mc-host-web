@@ -179,6 +179,28 @@ describe('web audio runtime', () => {
     ])
   })
 
+  it('waits for backend disposal and shares the same close operation', async () => {
+    const recording = await Effect.runPromise(makeRecordingBackend('ready'))
+    const lifecycle = { unlocks: 0, closes: 0 }
+    let finish = (): void => {}
+    const pending = new Promise<void>((resolve) => { finish = resolve })
+    const backend = makeBackend(recording.backend, lifecycle)
+    const runtime = await Effect.runPromise(makeAudioRuntime({
+      backend: { ...backend, dispose: Effect.promise(() => pending) },
+      clockLayer: fixedClockLayer(0),
+      listener: () => ORIGIN,
+    }))
+    let closed = false
+    const closing = runtime.close()
+    void closing.then(() => { closed = true })
+    expect(runtime.close()).toBe(closing)
+    await Promise.resolve()
+    expect(closed).toBe(false)
+    finish()
+    await closing
+    expect(closed).toBe(true)
+  })
+
   it('unlocks and closes at most once while their work is active', async () => {
     const recording = await Effect.runPromise(makeRecordingBackend('locked'))
     const lifecycle = { unlocks: 0, closes: 0 }
