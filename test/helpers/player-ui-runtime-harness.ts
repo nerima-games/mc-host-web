@@ -136,6 +136,10 @@ export class FakeElement {
     this.listeners.set(type, listeners)
   }
 
+  removeEventListener(type: string, listener: EventListenerOrEventListenerObject): void {
+    this.listeners.set(type, (this.listeners.get(type) ?? []).filter((entry) => entry !== listener))
+  }
+
   append(child: FakeElement): void {
     child.parentElement = this
     this.children.push(child)

@@ -67,6 +67,50 @@ const setup = (boot: Parameters<typeof startHost>[1], locks?: LockManager, start
 describe('session shell navigation', () => {
   afterEach(() => { vi.unstubAllGlobals(); vi.clearAllMocks() })
 
+  it('keeps the first history destination while saving and restores the matching URL', async () => {
+    let leave = (): void => {}
+    const quit = vi.fn()
+    const boot = vi.fn<Parameters<typeof startHost>[1]>(async (_route, _storage, _release, _search, _signal, leaveSession) => {
+      leave = leaveSession
+      return { quiesce: async () => {}, close: async () => {}, quit }
+    })
+    const shell = setup(boot)
+    await vi.waitFor(() => expect(boot).toHaveBeenCalledOnce())
+    shell.location.href = 'https://example.test/?session=first'
+    shell.location.search = '?session=first'
+    shell.events.dispatchEvent(new Event('popstate'))
+    shell.location.href = 'https://example.test/?session=second'
+    shell.location.search = '?session=second'
+    shell.events.dispatchEvent(new Event('popstate'))
+    leave()
+    await vi.waitFor(() => expect(boot).toHaveBeenCalledTimes(2))
+    expect(boot.mock.calls[1]?.[0]).toEqual({ kind: 'load', sessionId: 'first' })
+    expect(shell.location.search).toBe('?session=first')
+    expect(quit).toHaveBeenCalledOnce()
+  })
+
+  it('forgets a destination when the player refuses to quit', async () => {
+    let leave = (): void => {}
+    const quit = vi.fn().mockReturnValueOnce(false).mockReturnValueOnce(true)
+    const boot = vi.fn<Parameters<typeof startHost>[1]>(async (_route, _storage, _release, _search, _signal, leaveSession) => {
+      leave = leaveSession
+      return { quiesce: async () => {}, close: async () => {}, quit }
+    })
+    const shell = setup(boot)
+    await vi.waitFor(() => expect(boot).toHaveBeenCalledOnce())
+    shell.location.href = 'https://example.test/?session=first'
+    shell.location.search = '?session=first'
+    shell.events.dispatchEvent(new Event('popstate'))
+    shell.location.href = 'https://example.test/?session=second'
+    shell.location.search = '?session=second'
+    shell.events.dispatchEvent(new Event('popstate'))
+    leave()
+    await vi.waitFor(() => expect(boot).toHaveBeenCalledTimes(2))
+    expect(boot.mock.calls[1]?.[0]).toEqual({ kind: 'load', sessionId: 'second' })
+    expect(shell.location.search).toBe('?session=second')
+    expect(quit).toHaveBeenCalledTimes(2)
+  })
+
   it('waits for a pending title before following a history destination', async () => {
     const finishing = deferred()
     vi.mocked(bootTitle).mockImplementationOnce(async () => { await finishing.promise; return title })
@@ -142,6 +186,43 @@ describe('session shell navigation', () => {
     const shell = setup(boot)
     await vi.waitFor(() => expect(shell.location.assign).toHaveBeenCalledWith('./'))
     expect(shell.shown).not.toHaveBeenCalled()
+  })
+
+  it('starts the deadline when failed boot cleanup cannot confirm world release', async () => {
+    const finishing = deferred()
+    const boot = vi.fn<Parameters<typeof startHost>[1]>(async (_route, _storage, _release, _search, _signal, _leave, _updateUrl, cleanupStarted) => {
+      cleanupStarted?.()
+      await finishing.promise
+      return undefined
+    })
+    const shell = setup(boot)
+    await vi.waitFor(() => expect(boot).toHaveBeenCalledOnce())
+    shell.advance(4_999)
+    expect(shell.location.assign).not.toHaveBeenCalled()
+    shell.advance(1)
+    await vi.waitFor(() => expect(shell.location.assign).toHaveBeenCalledExactlyOnceWith('./'))
+    finishing.resolve()
+    expect(shell.shown).not.toHaveBeenCalled()
+  })
+
+  it('permits only the current boot generation to update the URL', async () => {
+    let update = (_href: string): void => {}
+    const finishing = deferred()
+    const boot = vi.fn<Parameters<typeof startHost>[1]>(async (_route, _storage, _release, _search, _signal, _leave, updateUrl) => {
+      update = updateUrl
+      await finishing.promise
+      return undefined
+    })
+    const shell = setup(boot)
+    await vi.waitFor(() => expect(boot).toHaveBeenCalledOnce())
+    update('/?session=current')
+    expect(shell.location.search).toBe('?session=current')
+    shell.cancel()
+    shell.advance(5_000)
+    await vi.waitFor(() => expect(shell.location.assign).toHaveBeenCalledOnce())
+    update('/?session=stale')
+    expect(shell.location.search).toBe('?session=current')
+    finishing.resolve()
   })
 
   it('starts the exit deadline while an interrupted adoption batch is still pending', async () => {

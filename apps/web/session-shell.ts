@@ -42,7 +42,7 @@ export const closeSession = async (context: {
 
 export const startHost = (
   startup: HostStartup,
-  bootGame: (route: SessionRoute, storage: HostStorage, releaseWorld: HeldWorldLock, search: string, signal: AbortSignal, leave: () => void, updateUrl: (href: string) => void) => Promise<HostGameSession | undefined>,
+  bootGame: (route: SessionRoute, storage: HostStorage, releaseWorld: HeldWorldLock, search: string, signal: AbortSignal, leave: () => void, updateUrl: (href: string) => void, cleanupStarted: () => void) => Promise<HostGameSession | undefined>,
   loading: Pick<HostLoading, 'onCancel' | 'suspend' | 'dispose'>,
   failBoot: HostBootFailure,
   hot: { readonly dispose: (handler: () => void) => void } | undefined,
@@ -61,6 +61,23 @@ export const startHost = (
     let invalidated = false
     let reloadTitle = false
     let visitStarted = false
+    let deadline: { readonly promise: Promise<false>; readonly timer: number } | undefined
+    const beginDeadline = (): Promise<false> => {
+      if (deadline !== undefined) return deadline.promise
+      let timer = 0
+      const promise = new Promise<false>((resolve) => { timer = window.setTimeout(() => resolve(false), SAVE_QUIESCENCE_DEADLINE_MS) })
+      deadline = { promise, timer }
+      return promise
+    }
+    const clearDeadline = (): void => {
+      if (deadline !== undefined) window.clearTimeout(deadline.timer)
+      deadline = undefined
+    }
+    const failDeadline = (): void => {
+      if (invalidated) return
+      invalidated = true
+      window.location.assign('./')
+    }
 
     const showTitle = async (): Promise<void> => {
       phase = 'title-loading'
@@ -88,7 +105,7 @@ export const startHost = (
       loading.suspend()
       requireElement('game-shell').inert = true
       let hadActive = false
-      const closing = waitForSaveQuiescence(async () => {
+      const closing = Promise.race([(async () => {
         await Promise.resolve()
         await booting
         if (active !== undefined) {
@@ -98,13 +115,13 @@ export const startHost = (
           await session.close()
           active = undefined
         }
-      }, (callback, delay) => window.setTimeout(callback, delay), (timer) => window.clearTimeout(timer))
+      })().then(() => true, () => false), beginDeadline()])
       controller?.abort()
       const completed = await closing
+      clearDeadline()
       if (invalidated) return
       if (!completed) {
-        invalidated = true
-        window.location.assign('./')
+        failDeadline()
         return
       }
       if (!hadActive) {
@@ -156,7 +173,11 @@ export const startHost = (
           active = await bootGame(route, storage, releaseOnce, url.search, current.signal, () => { void returnToTitle(true) }, (href) => {
             if (invalidated || current.signal.aborted) return
             const currentUrl = new URL(href, window.location.href)
-            sessionUrl = `${currentUrl.pathname}${currentUrl.search}`
+            sessionUrl = `${currentUrl.pathname}${currentUrl.search}${currentUrl.hash}`
+            window.history.replaceState(null, '', sessionUrl)
+          }, () => {
+            if (phase === 'closing' || invalidated) return
+            void beginDeadline().then(() => { if (phase !== 'closing') failDeadline() })
           })
           if (active === undefined) {
             if (release === undefined) throw new Error('the visit did not release the world lock')
@@ -194,13 +215,14 @@ export const startHost = (
       try { await thisBoot } catch (error: unknown) {
         if (!current.signal.aborted && !invalidated) throw error
       } finally {
+        if (phase !== 'closing') clearDeadline()
         if (booting === thisBoot) booting = undefined
         if (controller === current) controller = undefined
       }
     }
     loading.onCancel(() => { void returnToTitle(true) })
     window.addEventListener('pagehide', (event) => {
-      reloadTitle = event.persisted && (phase === 'title' || phase === 'title-loading' || phase === 'failed' || ((phase === 'loading' || phase === 'closing') && !visitStarted))
+      reloadTitle = event.persisted && (phase === 'title' || phase === 'title-loading' || (phase === 'failed' && !visitStarted) || ((phase === 'loading' || phase === 'closing') && !visitStarted))
       invalidated = true
       const interrupted = controller
       queueMicrotask(() => interrupted?.abort())
@@ -218,9 +240,10 @@ export const startHost = (
         return
       }
       if (active !== undefined) {
-        destination = window.location.href
+        const first = destination === undefined
+        destination ??= window.location.href
         window.history.pushState(null, '', sessionUrl)
-        active.quit()
+        if (first && active.quit() === false) destination = undefined
       } else if (booting !== undefined) {
         destination = window.location.href
         void returnToTitle(false)

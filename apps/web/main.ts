@@ -447,6 +447,7 @@ const bootGame = async (
   signal: AbortSignal,
   leave: () => void,
   updateUrl: (href: string) => void,
+  cleanupStarted: () => void,
 ): Promise<HostGameSession | undefined> => {
   const gameplayScope = Effect.runSync(Scope.make())
   const gameplayScopeOwner = createHostScopeOwner(gameplayScope)
@@ -471,6 +472,7 @@ const bootGame = async (
   const gameShell = requireElement('game-shell')
   const pauseRoot = requireElement('pause-root')
   const sessionOnboarding = requireElement('session-onboarding')
+  Effect.runSync(Scope.addFinalizer(gameplayScope, Effect.sync(() => sessionOnboarding.replaceChildren())))
   const settingsRoot = requireElement('settings-root')
   let earlyQa: QaDispatchTransport | undefined
   const loadingHold = __SCREENS_DEBUG__ ? createScreensLoadingHold(Reflect.get(globalThis, '__SCREENS_LOADING_HOLD__')) : undefined
@@ -482,7 +484,7 @@ const bootGame = async (
     earlyQa = Reflect.get(globalThis, QA_GLOBAL_KEY) as QaDispatchTransport
   }
   const gameShellFocus = startHostSessionDisplay(gameShell, route, search, hostLoading)
-  const worldVisit = createHostWorldVisit({ window, sessionId, releaseWorld })
+  const worldVisit = createHostWorldVisit({ window, sessionId, releaseWorld, retainPageLifecycle: startup.crashed })
   releaseVisit = worldVisit.dispose
   const canvas = requireCanvas('game-canvas')
   const screenshots = installHostScreenshots(canvas)
@@ -654,6 +656,7 @@ const bootGame = async (
   const adapters = await makePlatformAdapters({
     scope: gameplayScope,
     search,
+    updateUrl,
     addFinalizer: (finalizer) => Effect.runSync(Scope.addFinalizer(gameplayScope, finalizer)),
     addAsyncFinalizer: (finalizer) => Effect.runPromise(Scope.addFinalizer(gameplayScope, finalizer)),
     beginCaptureClick: nativeMouse.beginCaptureClick,
@@ -807,6 +810,7 @@ const bootGame = async (
     gpu: gpuFrameTimer,
     quality: adapters.graphicsQuality.preset,
   })
+  Effect.runSync(Scope.addFinalizer(gameplayScope, Effect.sync(disposeDebugOverlay)))
   let debugObservation: DebugTargetObservation | undefined
   const readDebugTarget = () => Effect.gen(function* () {
     const targeted = yield* targetedBlock()
@@ -1061,7 +1065,6 @@ const bootGame = async (
     ...(route.kind === 'create' && storage.kind !== 'memory' ? { onFirstPublished: () => {
       if (worldVisit.superseded()) return
       const href = keepMultiplayerQuery(sessionHref(sessionId), search)
-      window.history.replaceState(null, '', href)
       updateUrl(href)
     } } : {}),
   })
@@ -1158,13 +1161,19 @@ const bootGame = async (
   } = redstoneContainerRuntime
 
   reportLoading({ kind: 'preparing', stage: 'generation', progress: 0.5 })
+  const yieldWhileBooting = (schedule: (done: () => void) => void): Promise<void> => new Promise((resolve, reject) => {
+    if (signal.aborted) { reject(signal.reason); return }
+    const abort = (): void => { signal.removeEventListener('abort', abort); reject(signal.reason) }
+    signal.addEventListener('abort', abort, { once: true })
+    schedule(() => { signal.removeEventListener('abort', abort); resolve() })
+  })
   if (__SCREENS_DEBUG__) await loadingHold?.wait('generation-0.5', signal)
   signal.throwIfAborted()
   if (!await streamInitialHostChunks(
-    () => streamAround(currentChunkContext, spawnPose.feetPosition.x, spawnPose.feetPosition.z, { minimum: 4, budgetMs: 8, now: () => performance.now() }),
+    () => { signal.throwIfAborted(); return streamAround(currentChunkContext, spawnPose.feetPosition.x, spawnPose.feetPosition.z, { minimum: 4, budgetMs: 8, now: () => performance.now() }) },
     failBoot,
     (done, total) => reportLoading({ kind: 'preparing', stage: 'generation', progress: 0.5 + done / total * 0.25 }),
-    () => new Promise((resolve) => requestAnimationFrame(() => resolve())),
+    () => yieldWhileBooting((resolve) => { requestAnimationFrame(resolve) }),
   )) return
   signal.throwIfAborted()
   reportLoading({ kind: 'preparing', stage: 'render-preparation', progress: 0.75 })
@@ -1178,6 +1187,7 @@ const bootGame = async (
   const initialMeshResult = await prepareInitialMeshes({
     batches: initialMeshBatches,
     update: async () => {
+      signal.throwIfAborted()
       await Effect.runPromise(initialMeshContext.renderAttachment.update)
       const faults = await Effect.runPromiseExit(drainChunkRenderFaults([initialMeshContext]))
       if (Exit.isSuccess(faults)) return true
@@ -1186,7 +1196,7 @@ const bootGame = async (
     },
     complete: () => initialMeshChunks.every((chunk) => Effect.runSync(initialMeshContext.renderAttachment.chunkStatistics(chunk)) !== undefined),
     progress: (completed, total) => reportLoading({ kind: 'preparing', stage: 'render-preparation', progress: 0.75 + 0.25 * completed / total }),
-    yieldToBrowser: () => new Promise<void>((resolve) => window.setTimeout(resolve, 0)),
+    yieldToBrowser: () => yieldWhileBooting((resolve) => { window.setTimeout(resolve, 0) }),
   })
   if (initialMeshResult === 'failed') return
   signal.throwIfAborted()
@@ -1579,7 +1589,7 @@ const bootGame = async (
 
   const screenshotDrawPort = makeScreenshotDrawPort(gpuFrameTimer.timeDraws(adapters.worldRenderer), screenshots.runtime)
   const perspective = createHostPerspective(canvas)
-  adapters.bindPerspectiveToggle(perspective.cycle)
+  Effect.runSync(Scope.addFinalizer(gameplayScope, Effect.sync(adapters.bindPerspectiveToggle(perspective.cycle))))
   let motion = resolveMotion(document, playerSettingsWrites.applied.reducedMotion)
   const viewBobbing = createViewBobbing(canvas, {
     enabled: () => playerSettingsWrites.applied.viewBobbing && motion === 'full' && perspective.current() === 'first',
@@ -1634,6 +1644,7 @@ const bootGame = async (
     onSaveQuit: () => {
       if (startup.refuseUnsavedQuit()) return
       pauseMenu.hold()
+      inventoryRuntime.stopPendingSaves()
       hostQuit.start()
     },
     onCloseScreen: () => deferToFrameBoundary(() => setInventoryOpen(false)),
@@ -1701,7 +1712,7 @@ const bootGame = async (
     sessionOnboarding.hidden = hudParent.hidden
   })
 
-  const { renderTradeUi, setTradeOpen, renderBrewingUi, setBrewingOpen } = createHostWorkstations({
+  const { renderTradeUi, setTradeOpen, renderBrewingUi, setBrewingOpen, dispose: disposeWorkstations } = createHostWorkstations({
     tradeParent,
     brewingParent,
     getLanguage: () => playerSettingsWrites.applied.language,
@@ -1739,6 +1750,7 @@ const bootGame = async (
     syncTouchControls: () => syncTouchControls(),
     renderPlayerUi: () => renderPlayerUi(),
   })
+  Effect.runSync(Scope.addFinalizer(gameplayScope, Effect.sync(disposeWorkstations)))
 
   const inventoryInteractionState = createHostInventoryInteractionState()
   let primaryAttackGestureConsumed = false
@@ -1943,6 +1955,7 @@ const bootGame = async (
     saveDebounceMs: SAVE_DEBOUNCE_MS,
     renderCrosshair: () => renderCrosshair(),
   })
+  Effect.runSync(Scope.addFinalizer(gameplayScope, Effect.sync(inventoryRuntime.stopPendingSaves)))
   if (multiplayer === undefined && !inventoryRuntime.restoreWorkstationItems(loadedSessionState?.workstationItems)) {
     failBoot('workstation items could not be restored')
     return
@@ -2044,7 +2057,7 @@ const bootGame = async (
     })
   }
 
-  installInventoryListeners()
+  Effect.runSync(Scope.addFinalizer(gameplayScope, Effect.sync(installInventoryListeners())))
 
   const respawnPlayer = createHostRespawn({
     random: Math.random,
@@ -2886,7 +2899,6 @@ const bootGame = async (
       if (abortClosing !== undefined) await abortClosing
       await releaseVisit()
     },
-    disposeDebugOverlay,
     disposeQaSurface: qaTeardown.dispose,
     tick,
     requestBackgroundFlush: () => { if (!closingSession) requestBackgroundFlush() },
@@ -2912,6 +2924,7 @@ const bootGame = async (
   return {
     quiesce: async () => {
       closingSession = true
+      inventoryRuntime.stopPendingSaves()
       await saveCoordinator.quiesce()
       await worldVisit.quiesce()
       await settingsWrites.tail
@@ -2926,12 +2939,15 @@ const bootGame = async (
       canvas.replaceWith(canvas.cloneNode(false))
     },
     quit: () => {
-      if (startup.refuseUnsavedQuit()) return
+      if (startup.refuseUnsavedQuit()) return false
       pauseMenu.hold()
+      inventoryRuntime.stopPendingSaves()
       hostQuit.start()
+      return true
     },
   }
   } finally {
+    if (gameplayScopeOwner.owned.get() && !signal.aborted) cleanupStarted()
     signal.removeEventListener('abort', closeOnAbort)
     disposeEarlyQa?.()
     if (gameplayScopeOwner.owned.get()) stopContextLoss()

@@ -61,6 +61,7 @@ it('does not restore a deleted world when platform adoption resumes after pagehi
   const scope = Effect.runSync(Scope.make())
   let adapterFailure: unknown
   const oldPage = makePlatformAdapters({
+    updateUrl: () => {},
     beginCaptureClick: () => undefined,
     scope,
     addFinalizer: (finalizer) => Effect.runSync(Scope.addFinalizer(scope, finalizer)),

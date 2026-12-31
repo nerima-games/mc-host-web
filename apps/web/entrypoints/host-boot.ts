@@ -15,7 +15,7 @@ export type HostBootFailure = (reason: string, detail?: unknown) => void
 export type HostGameSession = {
   readonly quiesce: () => Promise<void>
   readonly close: () => Promise<void>
-  readonly quit: () => void
+  readonly quit: () => boolean | void
 }
 
 export const requireElement = (id: string): HTMLElement => {
@@ -231,7 +231,7 @@ export const createHostLoading = (onFailure: (detail: unknown) => void = () => {
     onStart: (handler) => { startSession = handler },
     onCancel: (handler) => { cancelSession = handler },
     suspend: () => { acceptingStart = false },
-    dispose: () => { loading?.close() },
+    dispose: () => { loading?.close(); startSession = () => {} },
     startPending: () => loading !== undefined,
     renderLoading,
   }

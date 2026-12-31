@@ -218,6 +218,7 @@ export const isSoftwareRenderer = (context: WebGL2RenderingContext | WebGLRender
 export const makePlatformAdapters = async (deps: {
   readonly route: SessionRoute
   readonly search: string
+  readonly updateUrl: (href: string) => void
   readonly scope: Effect.Success<ReturnType<typeof Scope.make>>
   readonly addFinalizer: (finalizer: Effect.Effect<void>) => void
   readonly addAsyncFinalizer: (finalizer: Effect.Effect<void>) => Promise<void>
@@ -320,7 +321,7 @@ export const makePlatformAdapters = async (deps: {
   }
   // Until a first save exists, the URL is the only record of how to create this world.
   if (route.kind === 'create') {
-    window.history.replaceState(null, '', keepMultiplayerQuery(Option.isSome(loadedSession)
+    deps.updateUrl(keepMultiplayerQuery(Option.isSome(loadedSession)
       ? sessionHref(sessionId)
       : createSessionHref(sessionId, route.metadata, route.bonusChest, route.seed), deps.search))
   }

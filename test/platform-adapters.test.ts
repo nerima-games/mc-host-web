@@ -61,6 +61,7 @@ const openWorld = (storage: Parameters<typeof makePlatformAdapters>[0]['storage'
   const scope = Effect.runSync(Scope.make())
   return makePlatformAdapters({
   search,
+  updateUrl: () => {},
   beginCaptureClick: () => undefined,
   scope,
   addFinalizer: (finalizer) => Effect.runSync(Scope.addFinalizer(scope, finalizer)),

@@ -511,7 +511,8 @@ export type PlayerUiRuntime = {
   readonly focusRenderedTarget: () => void
   readonly activateInventoryTarget: (target: InventoryInteractionTarget, button?: 'left' | 'right') => void
   readonly dispatchInventoryAction: (action: InventoryAction) => void
-  readonly installInventoryListeners: () => void
+  readonly installInventoryListeners: () => () => void
+  readonly stopPendingSaves: () => void
   /** A number key pressed while the pointer is over a slot of the open screen. */
   readonly swapHoveredWithHotbar: (hotbarIndex: number) => Effect.Effect<void>
   /** Takes what the drop key throws from the slot under the pointer. In multiplayer the server drops it. */
@@ -2802,8 +2803,13 @@ export const createPlayerUiRuntime = (
     hoveredFurnaceSlot = undefined
     hoveredWorkstationSlot = undefined
   }
-  const installInventoryListeners = (): void => {
-    context.inventoryParent.addEventListener('input', (event) => {
+  const installInventoryListeners = (): (() => void) => {
+    const removals: Array<() => void> = []
+    const listen = <K extends keyof HTMLElementEventMap>(type: K, listener: (event: HTMLElementEventMap[K]) => void): void => {
+      context.inventoryParent.addEventListener(type, listener)
+      removals.push(() => context.inventoryParent.removeEventListener(type, listener))
+    }
+    listen('input', (event) => {
       if (context.getInventoryMode() !== 'anvil' || !(event.target instanceof HTMLInputElement)) return
       if (event.target.matches('[data-operation-target="name"]')) {
         const name = event.target.value.slice(0, 50)
@@ -2813,7 +2819,7 @@ export const createPlayerUiRuntime = (
         })
       }
     })
-    context.inventoryParent.addEventListener('click', (event) => {
+    listen('click', (event) => {
       const mode = context.getInventoryMode()
       if (mode === 'creative') return
       if (stationMode() !== undefined) {
@@ -2896,7 +2902,7 @@ export const createPlayerUiRuntime = (
         deferUnlessDead(mode, () => dispatchInventoryAction({ kind, target: actionTarget }))
       }
     })
-    context.inventoryParent.addEventListener('contextmenu', (event) => {
+    listen('contextmenu', (event) => {
       const mode = context.getInventoryMode()
       if (stationMode() !== undefined) {
         const input = stationSlotOf(event.target)
@@ -2941,7 +2947,7 @@ export const createPlayerUiRuntime = (
         }
       })
     })
-    context.inventoryParent.addEventListener('pointerover', (event) => {
+    listen('pointerover', (event) => {
       const mode = context.getInventoryMode()
       hoveredWorkstationSlot = stationSlotOf(event.target)
       hoveredChestTarget = mode === 'chest' ? chestTargetOf(event.target) : undefined
@@ -2949,8 +2955,8 @@ export const createPlayerUiRuntime = (
       const target = mode === 'player' || mode === 'craftingTable' || (mode === 'furnace' && !context.getMultiplayer()) || stationMode() !== undefined ? targetOf(event.target) : undefined
       hoveredTarget = target === undefined ? undefined : inventoryActionTarget(target) ?? undefined
     })
-    context.inventoryParent.addEventListener('pointerleave', clearHoveredSlot)
-    context.inventoryParent.addEventListener('dragstart', (event) => {
+    listen('pointerleave', clearHoveredSlot)
+    listen('dragstart', (event) => {
       const screen = context.getInventoryMode()
       if (screen === 'chest') {
         chestDragSource = context.getMultiplayer() ? undefined : chestTargetOf(event.target)
@@ -2980,7 +2986,7 @@ export const createPlayerUiRuntime = (
       event.dataTransfer?.setData('text/plain', 'inventory-action')
       if (event.dataTransfer !== null) event.dataTransfer.effectAllowed = 'move'
     })
-    context.inventoryParent.addEventListener('dragover', (event) => {
+    listen('dragover', (event) => {
       if (chestDragSource !== undefined && chestTargetOf(event.target) !== undefined) { event.preventDefault(); return }
       if (furnaceDragSource !== undefined && (furnaceTargetOf(event.target) !== undefined || stationInventorySlotOf(event.target) !== undefined)) { event.preventDefault(); return }
       if (stationMode() !== undefined && workstationDragSource !== undefined) {
@@ -2994,7 +3000,7 @@ export const createPlayerUiRuntime = (
       event.preventDefault()
       if (event.dataTransfer !== null) event.dataTransfer.dropEffect = 'move'
     })
-    context.inventoryParent.addEventListener('drop', (event) => {
+    listen('drop', (event) => {
       if (chestDragSource !== undefined) {
         const source = chestDragSource
         chestDragSource = undefined
@@ -3084,13 +3090,13 @@ export const createPlayerUiRuntime = (
       deferForScreen(context.getInventoryMode(), () =>
         dispatchInventoryAction({ kind: 'drag', source, target: actionTarget }))
     })
-    context.inventoryParent.addEventListener('dragend', () => {
+    listen('dragend', () => {
       chestDragSource = undefined
       furnaceDragSource = undefined
       workstationDragSource = undefined
       context.setInventoryDragSource(undefined)
     })
-    context.inventoryParent.addEventListener('keydown', (event) => {
+    listen('keydown', (event) => {
       const mode = context.getInventoryMode()
       const editable = event.target instanceof HTMLElement &&
         (event.target.isContentEditable || event.target.closest('input, textarea, select') !== null)
@@ -3147,6 +3153,7 @@ export const createPlayerUiRuntime = (
         focusRenderedTarget()
       })
     })
+    return () => { for (const remove of removals) remove() }
   }
   const setInventoryOpen = (open: boolean, mode: InventoryMode = 'player'): void => {
     if (open && playerIsDead()) return
@@ -3264,6 +3271,13 @@ export const createPlayerUiRuntime = (
   }
   // Movement, hunger exhaustion and work in progress change on every frame, so no flush can cover the newest value.
   let lastChangeGeneration = 0
+  let acceptingBackgroundSaves = true
+  const stopPendingSaves = (): void => {
+    acceptingBackgroundSaves = false
+    const timer = context.getDebounceTimer()
+    if (timer !== undefined) context.clearDebounce(timer)
+    context.setDebounceTimer(undefined)
+  }
   const requestFlush = async (trigger: import('./qa-t1-history').SaveTrigger = 'other'): Promise<void> => {
     const historyId = context.saveHistory?.startSave(trigger)
     let success = false
@@ -3283,6 +3297,7 @@ export const createPlayerUiRuntime = (
     }
   }
   const requestBackgroundFlush = (trigger: import('./qa-t1-history').SaveTrigger = 'other'): void => {
+    if (!acceptingBackgroundSaves) return
     void requestFlush(trigger).catch(() => {
       // The coordinator already made the failure visible; background callers consume it.
     })
@@ -3291,6 +3306,7 @@ export const createPlayerUiRuntime = (
     if (context.getDirtyGeneration() !== context.getSavedGeneration()) context.automaticSave(() => requestBackgroundFlush('debounce'))
   }
   const markSessionDirty = (change?: 'continuous'): void => {
+    if (!acceptingBackgroundSaves) return
     const generation = context.getDirtyGeneration() + 1
     context.setDirtyGeneration(generation)
     if (change !== 'continuous') lastChangeGeneration = generation
@@ -3328,6 +3344,7 @@ export const createPlayerUiRuntime = (
     activateInventoryTarget,
     dispatchInventoryAction,
     installInventoryListeners,
+    stopPendingSaves,
     swapHoveredWithHotbar,
     takeHoveredItem,
     slotCommandSettled: slotCommands.settled,
