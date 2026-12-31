@@ -274,9 +274,6 @@ test('R-02 random play keeps the per-frame and item invariants', { tag: '@catalo
   page.on('console', (message) => {
     if (message.type() === 'error') violations.push(`console error: ${message.text()}`)
   })
-  await page.addInitScript(installMonitor)
-  await startGameSession(page, `s16-${String(SEED)}`)
-
   let frames = 0
   let samples = 0
   let drawnFrames = 0
@@ -375,22 +372,24 @@ test('R-02 random play keeps the per-frame and item invariants', { tag: '@catalo
     return (await resume(page)) ? observe<Snapshot>(page, "gameplay.snapshot") : restored
   }
 
-  const next = random(SEED)
-  await waitForWorld(page)
-  await resume(page)
-  generated = await columnsOf(page)
-  // Where nothing can be gathered, the play still runs and can fail; it cannot pass.
-  doing = 'gathering'
-  canGather = await gather(page, gatherBudget)
-  const endsAt = Date.now() + DURATION_MS
-  let reloadAt = Date.now() + RELOAD_EVERY_MS
   let step = 0
-  let previous = await observe<Snapshot>(page, 'gameplay.snapshot')
-  // The gathering above can still deliver drops during the first operation.
-  let minedSinceCheck = true
-  let consumedSinceCheck = 1
   // A stuck run must not discard what it had already found.
   const play = async (): Promise<void> => {
+    await page.addInitScript(installMonitor)
+    await startGameSession(page, `s16-${String(SEED)}`)
+    const next = random(SEED)
+    await waitForWorld(page)
+    await resume(page)
+    generated = await columnsOf(page)
+    // Where nothing can be gathered, the play still runs and can fail; it cannot pass.
+    doing = 'gathering'
+    canGather = await gather(page, gatherBudget)
+    const endsAt = Date.now() + DURATION_MS
+    let reloadAt = Date.now() + RELOAD_EVERY_MS
+    let previous = await observe<Snapshot>(page, 'gameplay.snapshot')
+    // The gathering above can still deliver drops during the first operation.
+    let minedSinceCheck = true
+    let consumedSinceCheck = 1
     while (Date.now() < endsAt) {
       const operation = OPERATIONS[Math.floor(next() * OPERATIONS.length)]!
       step += 1
