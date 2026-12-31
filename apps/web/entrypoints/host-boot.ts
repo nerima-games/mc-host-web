@@ -15,6 +15,9 @@ import { RequestedSessionNotFoundError, RequestedSessionUnavailableError } from 
 
 export type HostBootFailure = (reason: string, detail?: unknown) => void
 
+export const retainFailedVisit = (body: Pick<HTMLElement, 'getAttribute'>, crashed: boolean): boolean =>
+  crashed || body.getAttribute('data-mc-compose-boot') === 'failed'
+
 export const requireElement = (id: string): HTMLElement => {
   const element = document.getElementById(id)
   if (element === null) {
