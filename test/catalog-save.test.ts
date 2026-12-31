@@ -96,6 +96,18 @@ describe('catalog save', () => {
     expect(world.blockAt('nether', at)).toBe('not-saved')
   })
 
+  it('preserves explicit collision fixture orientations through save and load', () => {
+    const ladder = { x: 8, y: 100, z: 8 }
+    const cluster = { x: 9, y: 100, z: 8 }
+    const world = read('F01', { blocks: [
+      { dimension: 'overworld', at: ladder, block: 'ladder', state: { facing: 'north' } },
+      { dimension: 'overworld', at: cluster, block: 'amethyst_cluster', state: { facing: 'up', waterlogged: false } },
+    ] })
+
+    expect(world.blockAt('overworld', ladder)).toMatchObject({ block: 'ladder', state: { facing: 'north' } })
+    expect(world.blockAt('overworld', cluster)).toMatchObject({ block: 'amethyst_cluster', state: { facing: 'up', waterlogged: false } })
+  })
+
   it('fills an edited Nether chunk with the Nether terrain', () => {
     const world = read('F01', { blocks: [{ dimension: 'nether', at: { x: 0, y: 40, z: 0 }, block: 'stone' }] })
     const sources = makeSessionTerrainSources(NoiseSeed(world.state.seed))
