@@ -69,14 +69,14 @@ const SMELTED: ReadonlySet<ItemType> = new Set<ItemType>([
   'gold_boots', 'gold_chestplate', 'gold_helmet', 'gold_hoe', 'gold_leggings', 'gold_ore', 'gold_pickaxe',
   'gold_shovel', 'gold_sword', 'iron_axe', 'iron_boots', 'iron_chestplate', 'iron_helmet', 'iron_hoe',
   'iron_leggings', 'iron_ore', 'iron_pickaxe', 'iron_shovel', 'iron_sword', 'kelp', 'lapis_ore', 'mutton',
-  'netherrack', 'oak_leaves', 'oak_log', 'porkchop', 'potato', 'rabbit', 'raw_copper', 'raw_gold', 'raw_iron',
+  'netherrack', 'oak_leaves', 'oak_log', 'spruce_log', 'acacia_log', 'jungle_log', 'porkchop', 'potato', 'rabbit', 'raw_copper', 'raw_gold', 'raw_iron',
   'redstone_ore', 'salmon', 'sand', 'sandstone', 'stone',
 ])
 const FUELS: ReadonlySet<ItemType> = new Set<ItemType>([
   'black_banner', 'blaze_rod', 'blue_banner', 'bookshelf', 'bow', 'bowl', 'brown_banner', 'charcoal', 'chest',
   'coal', 'coal_block', 'crafting_table', 'cyan_banner', 'door', 'fishing_rod', 'gray_banner', 'green_banner',
   'ladder', 'lava_bucket', 'light_blue_banner', 'light_gray_banner', 'lime_banner', 'magenta_banner', 'oak_boat',
-  'oak_log', 'oak_planks', 'oak_stairs', 'orange_banner', 'pink_banner', 'purple_banner', 'red_banner', 'sapling',
+  'oak_log', 'spruce_log', 'acacia_log', 'jungle_log', 'oak_planks', 'oak_stairs', 'orange_banner', 'pink_banner', 'purple_banner', 'red_banner', 'sapling',
   'stick', 'white_banner', 'wooden_axe', 'wooden_hoe', 'wooden_pickaxe', 'wooden_shovel', 'wooden_sword', 'wool',
   'yellow_banner',
 ])
