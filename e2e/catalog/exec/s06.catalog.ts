@@ -227,6 +227,7 @@ test('t2/G-10 spawn conditions, sound, saving and multiplayer', { tag: '@catalog
 const entityTypes = ENTITY_TYPES.map(String)
 
 test('t2/G-11 entity registry has 128 distinct kinds', { tag: '@catalog:t2/G-11' }, async () => {
+  test.info().annotations.push({ type: 'qa-state-changes', description: '0' })
   expect(entityTypes).toHaveLength(128)
   expect(new Set(entityTypes).size).toBe(entityTypes.length)
   const ledger = JSON.parse(readFileSync(new URL('./g11-static-ledger.json', import.meta.url), 'utf8')) as { readonly rows: ReadonlyArray<{ readonly kind: string; readonly status: string }> }
