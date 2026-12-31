@@ -159,6 +159,25 @@ describe('furnace screen cursor', () => {
     expect(screen.harness.state.furnaceState?.input).toMatchObject({ item: 'raw_iron', count: 4 })
   })
 
+  it.each(['spruce_log', 'acacia_log', 'jungle_log'] as const)('accepts %s as fuel', async (item) => {
+    const screen = await openScreen('furnace')
+    screen.put(hotbar(0), item, 2)
+    screen.left(screen.harness.makeSlot('hotbar', 0))
+    screen.left(screen.harness.makeFurnaceSlot('fuel'))
+    expect(screen.harness.state.furnaceState?.fuel).toMatchObject({ item, count: 2 })
+    expect(screen.carried()).toBeUndefined()
+    expect(screen.at(hotbar(0))).toBeUndefined()
+  })
+
+  it.each(['spruce_log', 'acacia_log', 'jungle_log'] as const)('shift-clicks %s into the input before fuel', async (item) => {
+    const screen = await openScreen('furnace')
+    screen.put(hotbar(0), item, 2)
+    screen.left(screen.harness.makeSlot('hotbar', 0), true)
+    expect(screen.harness.state.furnaceState?.input).toMatchObject({ item, count: 2 })
+    expect(screen.harness.state.furnaceState?.fuel).toBeUndefined()
+    expect(screen.at(hotbar(0))).toBeUndefined()
+  })
+
   it('shift-clicks an input stack back into the inventory', async () => {
     const screen = await openScreen('furnace')
     screen.harness.state.furnaceState = { ...Result.getOrThrow(emptyFurnaceState()), input: Result.getOrThrow(itemStack('dirt', StackCount(4))) }
