@@ -226,7 +226,11 @@ const collectMobDrop = async (
       return total + drop.count
     }, itemCount(beforePickup, item))
     if (drops.length > 0) {
-      await callQa(page, 'gameplay.targetNearestDroppedItem')
+      try {
+        await callQa(page, 'gameplay.targetNearestDroppedItem')
+      } catch (error) {
+        if (!(error instanceof Error && error.message.includes('no dropped item found'))) throw error
+      }
     }
     await expect.poll(async () => itemCount(await snapshot(page), item)).toBe(expectedCount)
   }
