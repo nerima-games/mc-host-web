@@ -2261,10 +2261,14 @@ const bootGame = async (
       updatePlayerStorage,
       worldRenderer,
       gameplayState,
-      shieldSnapshot: () => ({
-        raised: Effect.runSync(Ref.get(gameplayState.shieldBlocking)) !== null,
-        useHeld: Effect.runSync(Ref.get(gameplayState.useRaisedShield)),
-      }),
+      shieldSnapshot: () => {
+        const state = Effect.runSync(Effect.all({
+          blocking: Ref.get(gameplayState.shieldBlocking),
+          useHeld: Ref.get(gameplayState.useRaisedShield),
+          tick: Ref.get(gameplayState.tickCount),
+        }))
+        return { raised: state.blocking !== null, useHeld: state.useHeld, raisedAt: state.blocking?.raisedAt ?? null, tick: state.tick }
+      },
       simState,
       playerApi,
       currentChunkStore,
