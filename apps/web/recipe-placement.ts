@@ -88,7 +88,10 @@ export const planRecipePlacement = (
   const resultNames = new Map(returned.names)
   const inputs: Array<HeldItem | undefined> = Array.from({ length: width * width }, () => undefined)
   for (const [index, demand] of demands.entries()) {
-    const supply = supplies[assignment[index]!]!
+    const supplyIndex = assignment[index]
+    if (supplyIndex === undefined) return undefined
+    const supply = supplies[supplyIndex]
+    if (supply === undefined) return undefined
     let remaining: number = demand.ingredient.count
     for (const slotIndex of supply.slots) {
       const location = { _tag: 'Inventory', slotIndex } as const
@@ -101,6 +104,7 @@ export const planRecipePlacement = (
       remaining -= taken
       if (remaining === 0) break
     }
+    if (remaining !== 0) return undefined
     inputs[demand.index] = withCount(supply.item, demand.ingredient.count)
   }
   return { storage: result, names: resultNames, inputs }
