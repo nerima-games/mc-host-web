@@ -107,8 +107,8 @@ export const SERVER_STATES: Readonly<Record<string, ServerState>> = {
   },
   DrinkPotionCommand: alice([['water_bottle']]),
   CraftingCommand: alice([['oak_log']]),
-  AnvilCommand: alice([['stone']]),
-  EnchantingCommand: alice([['iron_boots'], ['lapis_lazuli', 3]]),
+  AnvilCommand: { ...alice([['stone']]), blocks: [block('anvil')] },
+  EnchantingCommand: { ...alice([['iron_boots'], ['lapis_lazuli', 3]]), blocks: [block('enchanting_table')] },
   SummonWither: {
     ...wither,
     blocks: [
