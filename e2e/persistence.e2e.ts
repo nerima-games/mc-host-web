@@ -830,6 +830,7 @@ test('debounces dirty gameplay into a durable save without an explicit flush', {
     ...published,
     // Frame totals are runtime telemetry and restart from zero on reload.
     drawnFrames: expect.any(Number),
+    gameplayTick: expect.any(Number),
     // Autonomous entities resume immediately after boot, so compare their durable roster below.
     entities: restored.entities,
     renderedEntities: restored.renderedEntities,
