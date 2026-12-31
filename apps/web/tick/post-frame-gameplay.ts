@@ -303,7 +303,7 @@ export const runTickPostFrameGameplay = (
     const specialItemYieldsToBlock = !sneakHeld
       && specialSelected !== undefined
       && (specialSelected.item === 'ender_pearl' || isBucketItem(specialSelected.item))
-      && (yield* targetsInteractiveBlock(currentChunkStore, targeting, postFramePose, blockReach))
+      && (yield* targetsInteractiveBlock(currentChunkStore, targeting, postFramePose, blockReach, multiplayer === undefined))
     let currentFishingSession: FishingSession | undefined
     // A line already out still reels in; only a new cast gives way to a workstation.
     const rodYieldsToBlock = fishingHeld?.item === 'fishing_rod'
