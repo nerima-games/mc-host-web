@@ -372,7 +372,7 @@ type QaSurfaceDeps = {
     readonly updatePlayerStorage: UpdatePlayerStorage
     readonly worldRenderer: WorldRenderer
     readonly gameplayState: GameplayFrameState
-    readonly shieldSnapshot: () => { readonly raised: boolean; readonly useHeld: boolean }
+    readonly shieldSnapshot: () => { readonly raised: boolean; readonly useHeld: boolean; readonly raisedAt: number | null; readonly tick: number }
     readonly simState: SimFrameState
     readonly playerApi: OwnerBackedWorld['player']
     readonly currentChunkStore: ChunkStoreApi
@@ -1669,6 +1669,8 @@ export const makeQaSurface = (
       dead: vitals.healthPoints <= 0,
       shieldRaised: shield.raised,
       shieldUseHeld: shield.useHeld,
+      shieldRaisedAtTick: shield.raisedAt,
+      gameplayTick: shield.tick,
       inventory: {
         slots: inventory.slots.map((slot) => slot ?? null),
         durability: storage.inventoryDurability,
