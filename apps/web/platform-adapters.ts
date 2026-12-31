@@ -19,7 +19,7 @@ import {
   type MonotonicTimeSecs,
   type Position as Vec3,
 } from '@nerima-games/mc-kernel'
-import { IndexedDbDatabaseName, StoragePort } from '@nerima-games/mc-save'
+import { IndexedDbDatabaseName, StoragePort, type StorageService } from '@nerima-games/mc-save'
 import {
   AnimationClockInputSchema,
   browserInputLayer,
@@ -164,7 +164,6 @@ export type PlatformAdapters = {
   readonly endAudio: EndAudioController
   readonly weatherAudio: WeatherAudioController
   readonly drainEndAudioEvents: () => EndAudioEvent[]
-  readonly clearPendingThunder: () => void
   readonly queueEndAudio: (kind: EndAudioEvent['kind'], position: Vec3) => void
   readonly placementAudio: PlacementAudioLatch
   readonly loadedSession: Option.Option<SessionHead>
@@ -209,8 +208,20 @@ const loadItemIconAtlas = async (): Promise<THREE.Texture | undefined> => {
   }
 }
 
+export const isSoftwareRenderer = (context: WebGL2RenderingContext | WebGLRenderingContext | null): boolean => {
+  if (context === null) return false
+  const info = context.getExtension('WEBGL_debug_renderer_info')
+  const renderer = String(context.getParameter(info?.UNMASKED_RENDERER_WEBGL ?? context.RENDERER))
+  return /swiftshader|software|llvmpipe|softpipe|microsoft basic render/iu.test(renderer)
+}
+
 export const makePlatformAdapters = async (deps: {
   readonly route: SessionRoute
+  readonly search: string
+  readonly updateUrl: (href: string) => void
+  readonly scope: Effect.Success<ReturnType<typeof Scope.make>>
+  readonly addFinalizer: (finalizer: Effect.Effect<void>) => void
+  readonly addAsyncFinalizer: (finalizer: Effect.Effect<void>) => Promise<void>
   readonly canvas: HTMLCanvasElement
   readonly touchControls: ReadonlyArray<TouchControlTarget>
   readonly allowsPointerLock: () => boolean
@@ -219,15 +230,13 @@ export const makePlatformAdapters = async (deps: {
   readonly beginCaptureClick: () => void
   readonly storage: HostStorage
   readonly worldLockHeld: () => boolean
+  readonly adoptionStorage: (storage: StorageService) => StorageService
 }): Promise<PlatformAdapters> => {
   const { route, canvas, touchControls, allowsPointerLock, uiModalOpen, pointer } = deps
   const { sessionId } = route
   const creationMetadata = route.kind === 'create' ? route.metadata : undefined
 
-  // The scope stays open for the life of the page ON PURPOSE. `browserInputLayer`
-  // is `Layer.scoped` and removes its listeners when the scope closes; closing
-  // it here would install the listeners and immediately take them away.
-  const scope = Effect.runSync(Scope.make())
+  const { scope } = deps
   const storageContext = await Effect.runPromise(
     Effect.provideService(
       Layer.build(hostStorageLayer(deps.storage, DATABASE_NAME)),
@@ -253,6 +262,7 @@ export const makePlatformAdapters = async (deps: {
     listener: () => readAudioListener(),
     listenerForward: () => readAudioListenerForward(),
   })
+  await deps.addAsyncFinalizer(Effect.promise(() => audio.close()))
   canvas.setAttribute('data-audio-samples', String(sampleManifest.size))
   const endAudio = makeEndAudioController({
     createLoop: (_kind, initialGain) => Effect.runSync(audioBackend.playTone({
@@ -269,8 +279,10 @@ export const makePlatformAdapters = async (deps: {
     playFallback: (request) => Effect.runSync(audioBackend.playTone({ ...request, loop: false })),
     release: () => {},
   })
+  deps.addFinalizer(Effect.sync(() => endAudio.dispose()))
   const { port: weatherPort, clearPendingThunder } = makeWeatherAudioPort(audioBackend)
   const weatherAudio = makeWeatherAudioController(weatherPort)
+  deps.addFinalizer(Effect.sync(() => { weatherAudio.dispose(); clearPendingThunder() }))
   let nextEndAudioEventId = 0
   const pendingEndAudioEvents: EndAudioEvent[] = []
   const queueEndAudio = (kind: EndAudioEvent['kind'], position: Vec3): void => {
@@ -283,9 +295,12 @@ export const makePlatformAdapters = async (deps: {
   }
   const placementAudio = makePlacementAudioLatch(audio)
   // Read from the URL because the session opens before the server is joined.
-  const multiplayer = readMultiplayerQuery(window.location.search) !== undefined
+  const multiplayer = readMultiplayerQuery(deps.search) !== undefined
   if (deps.storage.kind !== 'memory') {
-    const adoption = await runStorage(Effect.provide(adoptUnloadJournal(() => window.localStorage, sessionId, deps.worldLockHeld).pipe(Effect.result), storageContext))
+    const adoption = await runStorage(Effect.provide(Effect.flatMap(StoragePort, (storage) =>
+      adoptUnloadJournal(() => window.localStorage, sessionId, deps.worldLockHeld).pipe(
+        Effect.provideService(StoragePort, deps.adoptionStorage(storage)),
+      )).pipe(Effect.result), storageContext))
     if (Result.isFailure(adoption)) {
       const error = adoption.failure
       const loadError = error._tag === 'SessionIncompatibleError' ? sessionLoadErrorOf(error) : 'session-storage-failure'
@@ -306,9 +321,9 @@ export const makePlatformAdapters = async (deps: {
   }
   // Until a first save exists, the URL is the only record of how to create this world.
   if (route.kind === 'create') {
-    window.history.replaceState(null, '', keepMultiplayerQuery(Option.isSome(loadedSession)
+    deps.updateUrl(keepMultiplayerQuery(Option.isSome(loadedSession)
       ? sessionHref(sessionId)
-      : createSessionHref(sessionId, route.metadata, route.bonusChest, route.seed), window.location.search))
+      : createSessionHref(sessionId, route.metadata, route.bonusChest, route.seed), deps.search))
   }
   const sessionMetadata = Option.isSome(loadedSession)
     ? loadedSession.value.metadata
@@ -343,10 +358,15 @@ export const makePlatformAdapters = async (deps: {
     beginCaptureClick: deps.beginCaptureClick,
     unlockAudio: () => audio.unlock(),
   })
-  canvas.addEventListener('click', enterGame)
-  canvas.addEventListener('keydown', (event) => {
+  const unlockOnKey = (event: KeyboardEvent): void => {
     if (event.isTrusted) audio.unlock()
-  })
+  }
+  canvas.addEventListener('click', enterGame)
+  canvas.addEventListener('keydown', unlockOnKey)
+  deps.addFinalizer(Effect.sync(() => {
+    canvas.removeEventListener('click', enterGame)
+    canvas.removeEventListener('keydown', unlockOnKey)
+  }))
   // F3 uses the canvas keyboard target that F2 uses and leaves pointer lock as it is.
   const bindDebugOverlayToggle = (toggle: () => void): (() => void) => {
     const handleKey = (event: KeyboardEvent): void => {
@@ -408,6 +428,7 @@ export const makePlatformAdapters = async (deps: {
     throw new PlatformAdapterBootFailure(terrainAtlasResult.failure)
   }
   const atlasTexture = terrainAtlasResult.success
+  deps.addFinalizer(Effect.sync(() => atlasTexture.dispose()))
   canvas.setAttribute(
     'data-atlas-filtering',
     atlasTexture.minFilter === THREE.NearestMipmapLinearFilter && atlasTexture.mipmaps.length > 1
@@ -416,19 +437,15 @@ export const makePlatformAdapters = async (deps: {
   )
   canvas.setAttribute('data-atlas-size', `${String(atlasTexture.image.width)}x${String(atlasTexture.image.height)}`)
   // The first getContext call fixes the context attributes, so they are passed here.
-  const glContextAttributes: WebGLContextAttributes = { antialias: false }
+  const glContextAttributes: WebGLContextAttributes = { antialias: false, powerPreference: 'high-performance' }
   const glContext = canvas.getContext('webgl2', glContextAttributes) ?? canvas.getContext('webgl', glContextAttributes)
+  if (glContext !== null) {
+    deps.addFinalizer(Effect.sync(() => { glContext.getExtension('WEBGL_lose_context')?.loseContext() }))
+  }
   const webGlAvailable = glContext !== null
   // The effects of the higher presets are calibrated for a hardware rasterizer,
   // so a software one starts on `low`. `WEBGL_debug_renderer_info` is the
   // standard way to tell the two apart.
-  const isSoftwareRenderer = (context: WebGL2RenderingContext | WebGLRenderingContext | null): boolean => {
-    if (context === null) return false
-    const info = context.getExtension('WEBGL_debug_renderer_info')
-    if (info === null) return false
-    const renderer = String(context.getParameter(info.UNMASKED_RENDERER_WEBGL))
-    return /swiftshader|software|llvmpipe|softpipe/iu.test(renderer)
-  }
   // Read once and reused below for the streamed chunk radius: both fall back
   // together on the same software-rasterizer signal.
   const softwareRenderer = isSoftwareRenderer(glContext)
@@ -522,6 +539,7 @@ export const makePlatformAdapters = async (deps: {
       { dimension: initialDimension },
     ),
   )
+  await deps.addAsyncFinalizer(worldRenderer.dispose)
 
   let previousFrameSecs: number | undefined
   const advanceRenderFrame = ({ nowSecs, camera, timeOfDay, moonPhase, dimension }: RenderFrameInput): Effect.Effect<void> =>
@@ -556,9 +574,11 @@ export const makePlatformAdapters = async (deps: {
   // The canvas is the host's element and its SIZE is the host's business, so
   // the resize listener is here rather than in mc-render — mc-render ships no
   // `lib.DOM` and could not add one.
-  window.addEventListener('resize', () => {
+  const resize = (): void => {
     Effect.runSync(worldRenderer.resize(canvas.clientWidth, canvas.clientHeight))
-  })
+  }
+  window.addEventListener('resize', resize)
+  deps.addFinalizer(Effect.sync(() => window.removeEventListener('resize', resize)))
 
   return {
     enterGame,
@@ -578,7 +598,6 @@ export const makePlatformAdapters = async (deps: {
     endAudio,
     weatherAudio,
     drainEndAudioEvents: (): EndAudioEvent[] => pendingEndAudioEvents.splice(0),
-    clearPendingThunder,
     queueEndAudio,
     placementAudio,
     loadedSession,

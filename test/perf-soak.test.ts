@@ -3,6 +3,8 @@ import { checks, classifyRun } from '../perf/contract'
 import { type Collected, HISTOGRAM_BINS, makeFailureLog, makeFrameHistogram, runSoak, soakEvidence, soakRuns, type SoakDeps } from '../perf/soak'
 
 const player = { x: 8, y: 48, z: 32, yaw: 0, pitch: -0.16, dimension: 'overworld', health: 20, dead: false }
+const load = { start: 1, end: 2, samples: [{ at: 1, one: 2, five: 2 }, { at: 2, one: 2, five: 2 }] }
+const power = { source: 'pmset -g log', first: 0, start: 1, end: 2, coverage: 'verified', overlap: false, valid: true, error: null }
 const collected: Collected = {
   boot: 'running',
   canvas: [{ width: '1280', height: '720', renderQuality: 'high', adaptiveQuality: 'off', streamRadius: '5' }],
@@ -61,7 +63,7 @@ const soak = async ({ walks = true, ...changes }: Fake = {}) => {
     outcome,
     { evidence, failures: failures.count() },
   )
-  const [ratio, errors] = runs
+  const [ratio, errors] = runs.map(run => ({ ...run, load, power }))
   return { outcome, failures, ratio: ratio!, errors: errors! }
 }
 

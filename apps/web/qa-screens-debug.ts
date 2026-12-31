@@ -21,7 +21,7 @@ type LoadingStage = typeof loadingStages[number]
 const loadingCommandInput: Schema.Literals<readonly ['status', 'release']> = Schema.Literals(['status', 'release'])
 type ScreensLoadingHold = {
   readonly operation: QaOperation<typeof loadingCommandInput, typeof Schema.Unknown, never>
-  readonly wait: (stage: LoadingStage) => Promise<void>
+  readonly wait: (stage: LoadingStage, signal?: AbortSignal) => Promise<void>
 }
 
 export const createScreensLoadingHold = (initial: unknown): ScreensLoadingHold => {
@@ -39,10 +39,20 @@ export const createScreensLoadingHold = (initial: unknown): ScreensLoadingHold =
   }
   return {
     operation,
-    wait: (current: LoadingStage): Promise<void> => {
+    wait: (current: LoadingStage, signal?: AbortSignal): Promise<void> => {
       if (stage !== current) return Promise.resolve()
+      if (signal?.aborted === true) return Promise.resolve()
       held = current
-      return new Promise((resolve) => { release = resolve })
+      return new Promise((resolve) => {
+        const finish = (): void => {
+          signal?.removeEventListener('abort', finish)
+          release = undefined
+          held = undefined
+          resolve()
+        }
+        release = finish
+        signal?.addEventListener('abort', finish, { once: true })
+      })
     },
   }
 }
@@ -85,6 +95,7 @@ type ScreensDebugDeps = {
   readonly saveHold: ScreensFlushHold
   readonly setPointerState: (state: PointerState) => void
   readonly freeze: () => void
+  readonly armTravelFreeze: (destination: 'overworld' | 'nether' | 'end') => void
   readonly unfreeze: () => void
   readonly world: OwnerBackedWorld
   readonly time: TimeServiceApi
@@ -114,6 +125,7 @@ export const makeScreensDebugNamespaces = (deps: ScreensDebugDeps): ReturnType<t
       setPointerState: frameOperation('setPointerState', Schema.Literals(POINTER_STATES), (state) => Effect.sync(() => { deps.setPointerState(state); return state })),
       setLanguage: frameOperation('setLanguage', Schema.Literals(['ja', 'en']), (language) => Effect.sync(() => { deps.setLanguage(language); return null })),
       freeze: frameOperation('freeze', Schema.Null, () => Effect.sync(() => { deps.freeze(); return null })),
+      freezeTravel: frameOperation('freezeTravel', Schema.Literals(['overworld', 'nether', 'end']), (destination) => Effect.sync(() => { deps.armTravelFreeze(destination); return null })),
       unfreeze: frameOperation('unfreeze', Schema.Null, () => Effect.sync(() => { deps.unfreeze(); return null })),
       setTime: frameOperation('setTime', Schema.Number, (ticks) => Effect.gen(function* () {
         if (!Number.isSafeInteger(ticks) || ticks < 0) return yield* Effect.fail(new Error('Invalid tick'))

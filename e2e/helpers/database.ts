@@ -19,4 +19,10 @@ export const clearDatabase = async (page: Page): Promise<void> => {
       once: true,
     })
   }), DATABASE_NAME)
+  await page.evaluate((databaseName) => {
+    const prefix = `${databaseName}:unload-journal:`
+    for (const key of Object.keys(localStorage)) {
+      if (key.startsWith(prefix)) localStorage.removeItem(key)
+    }
+  }, DATABASE_NAME)
 }

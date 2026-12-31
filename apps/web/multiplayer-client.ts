@@ -328,6 +328,7 @@ export type MultiplayerClientContext = {
     readonly time: TimeService
     readonly weather: WeatherService
     readonly currentChunkContext: () => ClientChunkContext
+    readonly getEnchantingTable: () => { readonly at: { readonly x: number; readonly y: number; readonly z: number }; readonly bookshelfCount: number } | undefined
     readonly getOrCreateDimensionChunkContext: (dimension: Dimension) => ClientChunkContext
     /** Keeps a server block for chunks that load later; the chunk store drops writes to them. */
     readonly rememberServerBlock: ServerBlockOverlay['record']
@@ -885,6 +886,8 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
 
   let multiplayerRevision = 0
   let serverVitalsApplied = false
+  let anvilNamesRevision: { world: string; revision: number } | undefined
+  let enchantmentsRevision: { world: string; revision: number } | undefined
   // The server sends inventory stacks without their enchantments, which arrive in a message of their own.
   let serverEnchantments: ReadonlyMap<number, EnchantedItem> = new Map()
   const withServerEnchantments = (storage: PlayerStorage, enchanted = serverEnchantments): PlayerStorage => ({
@@ -893,7 +896,10 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
       slots: storage.inventory.slots.map((stack, slot) => {
         if (stack === undefined) return undefined
         const item = enchanted.get(slot)
-        return withEnchantments(stack, item?.item === stack.item ? item.enchantments : [])
+        const updated = withEnchantments(stack, item?.item === stack.item ? item.enchantments : [])
+        return stack.item === 'enchanted_book'
+          ? { ...updated, components: { ...updated.components, storedEnchantments: updated.components.enchantments, enchantments: undefined } }
+          : updated
       }),
     },
   })
@@ -1750,6 +1756,8 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
 
   const requestEnchanting = (offer: 0 | 1 | 2): boolean => {
     if (clientContext.multiplayer === undefined || !clientContext.state.multiplayerHandshakeComplete || pendingEnchantingCommand !== null) return false
+    const table = clientContext.services.getEnchantingTable()
+    if (table === undefined) return false
     nextEnchantingCommand += 1
     const commandId = requestIdFor('enchanting', nextEnchantingCommand)
     pendingEnchantingCommand = { commandId }
@@ -1761,6 +1769,8 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
       expectedRevision: multiplayerRevision,
       slot: clientContext.state.selectedHotbarIndex,
       offer,
+      at: table.at,
+      bookshelfCount: table.bookshelfCount,
     }
     Effect.runSync(clientContext.multiplayer.transport.sendEnchanting(command))
     return true
@@ -1796,12 +1806,13 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
       if (message._tag !== 'PlayerAnvilNamesDelta') continue
       if (
         message.world !== currentWorld
-        || message.revision < multiplayerRevision
+        || (anvilNamesRevision?.world === message.world && message.revision < anvilNamesRevision.revision)
         || message.player !== String(clientContext.multiplayer.query.player)
       ) continue
       multiplayerRevision = Math.max(multiplayerRevision, message.revision)
       for (const key of [...clientContext.state.customNames.keys()]) if (/^\d+$/u.test(key)) clientContext.state.customNames.delete(key)
       for (const { slot, name } of message.names) clientContext.state.customNames.set(String(slot), name)
+      anvilNamesRevision = { world: message.world, revision: message.revision }
       clientContext.callbacks.renderPlayerUi()
     }
   }
@@ -1830,7 +1841,7 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
       if (message._tag !== 'PlayerEnchantmentsDelta') continue
       if (
         message.world !== currentWorld
-        || message.revision < multiplayerRevision
+        || (enchantmentsRevision?.world === message.world && message.revision < enchantmentsRevision.revision)
         || message.player !== String(clientContext.multiplayer.query.player)
       ) continue
       const items = Result.all(message.items.map(({ slot, item }) =>
@@ -1846,6 +1857,7 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
         continue
       }
       serverEnchantments = enchanted
+      enchantmentsRevision = { world: message.world, revision: message.revision }
       multiplayerRevision = Math.max(multiplayerRevision, message.revision)
       clientContext.state.enchantmentSeed = message.seed
       clientContext.callbacks.renderPlayerUi()
@@ -1920,6 +1932,10 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
     Effect.gen(function* () {
       const context = clientContext.services.getOrCreateDimensionChunkContext(edit.dimension)
       yield* appliedAs('block', context.chunkStore.setBlock(edit.cell, edit.id))
+      const blockType = Result.getOrThrow(blockTypeOfId(edit.id))
+      if (blockType !== 'furnace' && blockType !== 'smoker' && blockType !== 'blast_furnace') {
+        clientContext.state.furnaceStates.delete(JSON.stringify([edit.dimension, edit.cell.x, edit.cell.y, edit.cell.z]))
+      }
       yield* appliedAs('block', Effect.fromResult(
         clientContext.services.rememberServerBlock(edit.dimension, edit.cell, edit.id),
       ))

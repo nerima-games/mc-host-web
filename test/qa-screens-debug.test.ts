@@ -27,6 +27,7 @@ const fixture = async (enabled: boolean, boundary?: ReturnType<typeof createHost
     return boundary ? boundary.atFrameBoundaryEffect(work) : work
   }
   const freeze = vi.fn()
+  const armTravelFreeze = vi.fn()
   const unfreeze = vi.fn()
   const flushHold = createScreensFlushHold()
   const saveHold = createScreensFlushHold('holdSave')
@@ -34,7 +35,7 @@ const fixture = async (enabled: boolean, boundary?: ReturnType<typeof createHost
   const setLanguage = vi.fn()
   const markSessionDirty = vi.fn()
   const renderPlayerUi = vi.fn()
-  const namespaces = makeScreensDebugNamespaces({ enabled, world, time, loadingHold: createScreensLoadingHold(undefined), flushHold, saveHold, setPointerState, setLanguage, freeze, unfreeze,
+  const namespaces = makeScreensDebugNamespaces({ enabled, world, time, loadingHold: createScreensLoadingHold(undefined), flushHold, saveHold, setPointerState, setLanguage, freeze, unfreeze, armTravelFreeze,
     getSwimmingState: () => swimming, setSwimmingState: (next) => { swimming = next },
     atFrameBoundaryEffect, markSessionDirty, renderPlayerUi,
   })
@@ -46,10 +47,17 @@ const fixture = async (enabled: boolean, boundary?: ReturnType<typeof createHost
   const dispatch = (operation: string, input: unknown) => transport.dispatch(
     Schema.decodeUnknownSync(QaNamespaceNameSchema)('screens.debug'), Schema.decodeUnknownSync(QaOperationNameSchema)(operation), input,
   )
-  return { world, time, getSwimming: () => swimming, dispatch, frameBoundary, markSessionDirty, renderPlayerUi, freeze, unfreeze, flushHold, setPointerState, setLanguage }
+  return { world, time, getSwimming: () => swimming, dispatch, frameBoundary, markSessionDirty, renderPlayerUi, freeze, unfreeze, armTravelFreeze, flushHold, setPointerState, setLanguage }
 }
 
 describe('screens.debug', () => {
+  it('arms only a valid travel destination at the frame boundary', async () => {
+    const f = await fixture(true)
+    expect(await f.dispatch('freezeTravel', 'end')).toMatchObject({ _tag: 'Success' })
+    expect(f.armTravelFreeze).toHaveBeenCalledExactlyOnceWith('end')
+    expect(await f.dispatch('freezeTravel', 'invalid')).toMatchObject({ _tag: 'Failure' })
+    expect(f.armTravelFreeze).toHaveBeenCalledOnce()
+  })
   it('freezes and resumes both clocks without counting frozen time', () => {
     let elapsed = 0
     const clock = createScreensClock({
@@ -105,6 +113,15 @@ describe('screens.debug', () => {
       expect(Effect.runSync(hold.operation.run('status'))).toBeNull()
     }
     expect(() => createScreensLoadingHold('invalid')).toThrow()
+  })
+  it('releases a held loading stage when boot is interrupted', async () => {
+    const hold = createScreensLoadingHold('generation-0.25')
+    const controller = new AbortController()
+    const waiting = hold.wait('generation-0.25', controller.signal)
+    expect(Effect.runSync(hold.operation.run('status'))).toBe('generation-0.25')
+    controller.abort()
+    await waiting
+    expect(Effect.runSync(hold.operation.run('status'))).toBeNull()
   })
   it('lets the flush through until armed, then holds it until released', async () => {
     const hold = createScreensFlushHold()

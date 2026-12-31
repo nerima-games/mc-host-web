@@ -1,7 +1,36 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { Effect, Scope } from 'effect'
 
-import { makePlatformAdapters, RequestedSessionUnavailableError } from '../apps/web/platform-adapters'
+import { isSoftwareRenderer, makePlatformAdapters, RequestedSessionUnavailableError } from '../apps/web/platform-adapters'
 import { dimensionChunk, sessionState } from './fixtures/session-state'
+
+describe('software renderer detection', () => {
+  it.each([
+    ['Google SwiftShader', true],
+    ['Microsoft Basic Render Driver', true],
+    ['llvmpipe', true],
+    ['softpipe', true],
+    ['Software Rasterizer', true],
+    ['NVIDIA GeForce', false],
+  ])('classifies %s', (renderer, expected) => {
+    const context = {
+      RENDERER: 1,
+      getExtension: () => ({ UNMASKED_RENDERER_WEBGL: 2 }),
+      getParameter: (parameter: number) => parameter === 2 ? renderer : 'hardware',
+    } as unknown as WebGLRenderingContext
+    expect(isSoftwareRenderer(context)).toBe(expected)
+  })
+
+  it('uses RENDERER when the debug extension is unavailable', () => {
+    const context = {
+      RENDERER: 1,
+      getExtension: () => null,
+      getParameter: () => 'Microsoft Basic Render Driver',
+    } as unknown as WebGLRenderingContext
+    expect(isSoftwareRenderer(context)).toBe(true)
+    expect(isSoftwareRenderer(null)).toBe(false)
+  })
+})
 
 const mocks = vi.hoisted(() => ({ openSession: vi.fn(), withLegacyEnchantedItems: vi.fn() }))
 
@@ -28,17 +57,26 @@ vi.mock('../apps/web/legacy-enchanted-items', () => ({ withLegacyEnchantedItems:
 
 afterEach(() => { vi.unstubAllGlobals() })
 
-const openWorld = (storage: Parameters<typeof makePlatformAdapters>[0]['storage'] = { kind: 'indexeddb', factory: {} as IDBFactory }) => makePlatformAdapters({
+const openWorld = (storage: Parameters<typeof makePlatformAdapters>[0]['storage'] = { kind: 'indexeddb', factory: {} as IDBFactory }, search = '') => {
+  const scope = Effect.runSync(Scope.make())
+  return makePlatformAdapters({
+  search,
+  updateUrl: () => {},
   beginCaptureClick: () => undefined,
+  scope,
+  addFinalizer: (finalizer) => Effect.runSync(Scope.addFinalizer(scope, finalizer)),
+  addAsyncFinalizer: (finalizer) => Effect.runPromise(Scope.addFinalizer(scope, finalizer)),
   storage,
   worldLockHeld: () => true,
+  adoptionStorage: (storage) => storage,
   route: { kind: 'load', sessionId: 'world' },
   canvas: { setAttribute: () => {} } as unknown as HTMLCanvasElement,
   touchControls: [],
   allowsPointerLock: () => false,
   uiModalOpen: () => false,
   pointer: {} as unknown as Parameters<typeof makePlatformAdapters>[0]['pointer'],
-})
+  })
+}
 
 describe('opening the routed session', () => {
   it('saves twenty chunks without scheduling yields on timers', async () => {
@@ -86,7 +124,7 @@ describe('opening the routed session', () => {
     vi.stubGlobal('indexedDB', {})
     vi.stubGlobal('window', { location: { search }, localStorage: { getItem: () => null } })
 
-    await expect(openWorld()).rejects.toBeInstanceOf(RequestedSessionUnavailableError)
+    await expect(openWorld(undefined, search)).rejects.toBeInstanceOf(RequestedSessionUnavailableError)
 
     expect(mocks.openSession).toHaveBeenLastCalledWith('world', { multiplayer })
   })

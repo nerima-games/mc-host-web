@@ -60,6 +60,32 @@ const fakeScheduler = () => {
 }
 
 describe('browser preview', () => {
+  it('waits for asynchronous cleanup before removing the canvas', async () => {
+    const dom = fakeDom()
+    let finish = (): void => {}
+    const pending = new Promise<void>((resolve) => { finish = resolve })
+    const calls: Array<string> = []
+    const preview = await Effect.runPromise(makeBrowserPreview({
+      container: dom.container,
+      createCanvas: () => dom.canvas,
+      scheduler: fakeScheduler().scheduler,
+      startRuntime: (surface) => Effect.sync(() => {
+        surface.onCleanup(() => { calls.push('last') })
+        surface.onCleanup(() => pending)
+        return { stop: Effect.void }
+      }),
+    }))
+    const handle = await Effect.runPromise(preview.start)
+    const stopping = Effect.runPromise(handle.stop)
+    await Promise.resolve()
+    expect(calls).toEqual([])
+    expect(dom.children).toHaveLength(1)
+    finish()
+    await stopping
+    expect(calls).toEqual(['last'])
+    expect(dom.children).toHaveLength(0)
+  })
+
   it.effect('finishes a yielded frame synchronously when requested', () =>
     Effect.gen(function* () {
       const dom = fakeDom()

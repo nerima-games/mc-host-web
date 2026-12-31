@@ -1,5 +1,6 @@
 export const READ_ONLY_QA = [
   'runtime.qaCatalog',
+  'persistence.t1History',
   'perf.memory',
   'perf.columns',
   'perf.gpu',

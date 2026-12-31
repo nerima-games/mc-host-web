@@ -24,7 +24,7 @@ export const installHostTouchLook = (
   touchLookSurface: HTMLElement,
   getState: () => TouchLookControllerState,
   setState: (state: TouchLookControllerState) => void,
-): void => {
+): (() => void) => {
   const contactFrom = (touch: Touch) => ({
     identifier: touch.identifier,
     clientX: touch.clientX,
@@ -35,30 +35,40 @@ export const installHostTouchLook = (
       (touch) => touch.identifier === getState().activeIdentifier,
     )
 
-  touchLookSurface.addEventListener('touchstart', (event) => {
+  const start = (event: TouchEvent): void => {
     const touch = event.changedTouches.item(0)
     if (touch === null) return
     event.preventDefault()
     setState(advanceTouchLook(getState(), 'start', contactFrom(touch)))
-  }, { passive: false })
-  touchLookSurface.addEventListener('touchmove', (event) => {
+  }
+  const move = (event: TouchEvent): void => {
     const touch = matchingLookContact(event)
     if (touch === undefined) return
     event.preventDefault()
     setState(advanceTouchLook(getState(), 'move', contactFrom(touch)))
-  }, { passive: false })
-  touchLookSurface.addEventListener('touchend', (event) => {
+  }
+  const end = (event: TouchEvent): void => {
     const touch = matchingLookContact(event)
     if (touch === undefined) return
     event.preventDefault()
     setState(advanceTouchLook(getState(), 'end', contactFrom(touch)))
-  }, { passive: false })
-  touchLookSurface.addEventListener('touchcancel', (event) => {
+  }
+  const cancel = (event: TouchEvent): void => {
     const touch = matchingLookContact(event)
     if (touch === undefined) return
     event.preventDefault()
     setState(advanceTouchLook(getState(), 'cancel', contactFrom(touch)))
-  }, { passive: false })
+  }
+  touchLookSurface.addEventListener('touchstart', start, { passive: false })
+  touchLookSurface.addEventListener('touchmove', move, { passive: false })
+  touchLookSurface.addEventListener('touchend', end, { passive: false })
+  touchLookSurface.addEventListener('touchcancel', cancel, { passive: false })
+  return () => {
+    touchLookSurface.removeEventListener('touchstart', start)
+    touchLookSurface.removeEventListener('touchmove', move)
+    touchLookSurface.removeEventListener('touchend', end)
+    touchLookSurface.removeEventListener('touchcancel', cancel)
+  }
 }
 
 export const createHostMouseDown = (

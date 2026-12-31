@@ -13,6 +13,7 @@ import { observeTeleport, readReadiness, readCatalog, readPlayer, readStart, rea
 import { outputDirectory, writeResults } from '../../perf/output'
 import { measureSoak } from './measure-soak'
 import { readPowerLog } from '../../perf/power'
+import { observeLoad, validLoad, type LoadEvidence } from '../../perf/load'
 import { lookUntilReady, makeViewTurner, measureMovement, offsetOf, prepareRing, type ViewSide } from '../../perf/scenarios'
 import { verifyGpu, verifyRotation, verifyServedBuild } from '../../perf/verify'
 import { titleSettingsButton } from '../../e2e/helpers/title'
@@ -66,6 +67,9 @@ try {
       const unsetConditions = { fixedPose: 'unset' as const, freezeAdaptive: 'unset' as const, teleport: 'unset' as const, realInput: 'unset' as const }
       let record: { readonly id: 'R1' | 'R2'; readonly [key: string]: unknown } | undefined
       const context = await browser.newContext({ viewport: { width: 1280, height: 720 } })
+      const firstRun = runs.length
+      const observation = observeLoad()
+      let load: LoadEvidence
       try {
         const page = await context.newPage()
         const response = await context.request.get(new URL('version.json', baseUrl).toString())
@@ -89,7 +93,6 @@ try {
         await page.locator('#game-canvas').click()
         await page.waitForFunction(() => document.pointerLockElement?.id === 'game-canvas')
         const before = await snapshot()
-        const started = new Date()
         const sweep = (from: ViewSide) => from === 'center' ? sweepView(page, CANVAS_CENTER_X, 1) : sweepView(page, CANVAS_CENTER_X + TURN_PIXELS, -1)
         const ready = await prepareRing({
           now: () => performance.now(),
@@ -114,7 +117,6 @@ try {
         const playerAfter = await readPlayer(page)
         const commandsAfter = await readStateChangingCommands(page)
         const after = await snapshot()
-        const power = await readPowerLog(started, finished)
         const metrics = frameMetrics(window.timestamps)
         const gpu = verifyGpu(environment)
         const scenario = verifyRotation(rotation, window.timestamps)
@@ -143,7 +145,7 @@ try {
             turn: view.turn,
           }, deadline),
         )
-        const moved = { at: new Date(), movement, nearSeconds, player: await readPlayer(page), power: await readPowerLog(started, new Date()), teleports }
+        const moved = { at: new Date(), movement, nearSeconds, player: await readPlayer(page), teleports }
         const evidence: ConditionEvidence = {
           catalog,
           start,
@@ -153,21 +155,28 @@ try {
         }
         const conditions = verifyConditions(evidence)
         const movementConditions = verifyConditions({ ...evidence, teleports })
-        const common = { commit, runId: id, measuredAt: finished.getTime(), gpu, scenario, servedBuildVerified: build.servedBuildVerified, valid: power.valid && metrics !== undefined && ready, environment, conditions }
+        const common = { commit, runId: id, measuredAt: finished.getTime(), gpu, scenario, servedBuildVerified: build.servedBuildVerified, valid: metrics !== undefined && ready, environment, conditions }
         const run: Run = { ...common, id: resultId, value: metrics?.fps ?? 0 }
-        record = { id: resultId, verdict: classifyRun(run), smoke, gpu, scenario, rotation, build, conditions, evidence, moved, movementConditions, ringReady: ready, stateChangingQaCommands: teleports.at(-1)?.commandsAfter ?? null, environment, before, after, loads, otherHeavyWork: 'unverified', power, window, metrics, error: metrics === undefined ? 'invalid frame timestamps' : ready ? null : 'render ring not ready' }
+        record = { id: resultId, verdict: classifyRun(run), smoke, gpu, scenario, rotation, build, conditions, evidence, moved, movementConditions, ringReady: ready, stateChangingQaCommands: teleports.at(-1)?.commandsAfter ?? null, environment, before, after, loads, otherHeavyWork: 'unverified', window, metrics, error: metrics === undefined ? 'invalid frame timestamps' : ready ? null : 'render ring not ready' }
         runs.push(run)
         runs.push({ ...common, id: 'R3', distance: distance as 5 | 8, value: metrics?.p99 ?? 0 })
-        runs.push({ ...common, id: 'R4', distance: distance as 5 | 8, value: Math.max(...Object.values(movement)), movement, conditions: movementConditions, measuredAt: moved.at.getTime(), valid: moved.power.valid && ready })
+        runs.push({ ...common, id: 'R4', distance: distance as 5 | 8, value: Math.max(...Object.values(movement)), movement, conditions: movementConditions, measuredAt: moved.at.getTime(), valid: ready })
       } catch (error) {
         if (!(error instanceof errors.TimeoutError)) throw error
         const run: Run = { id: resultId, commit, runId: id, measuredAt: Date.now(), value: 0, gpu: 'unverified', scenario: 'unverified', servedBuildVerified: false, valid: false, environment: unknownEnvironment, conditions: unsetConditions }
         runs.push(run, { ...run, id: 'R3', distance: distance as 5 | 8 }, { ...run, id: 'R4', distance: distance as 5 | 8 })
         record = { id: resultId, verdict: classifyRun(run), smoke, build: { commit, servedBuildVerified: false }, conditions: unsetConditions, environment: unknownEnvironment, error: String(error) }
       } finally {
+        load = observation.finish()
         await context.close()
       }
       if (record === undefined) throw new Error('measurement did not produce a record')
+      const { output: _output, ...power } = await readPowerLog(new Date(load.start), new Date(load.end))
+      for (let index = firstRun; index < runs.length; index += 1) {
+        const run = runs[index]!
+        runs[index] = { ...run, valid: run.valid && validLoad(load) && power.valid, load, power }
+      }
+      record = { ...record, load, power, verdict: classifyRun(runs[firstRun]!) }
       raw.push(record)
       await writeFile(join(directory, `${resultId}-${iteration + 1}.raw.json`), `${JSON.stringify(record, null, 2)}\n`, { flag: 'wx' })
     }

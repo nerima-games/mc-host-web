@@ -8,6 +8,15 @@ import { startGameSession } from './helpers/session'
  * has to be passed there. Otherwise the drawing context uses 4x MSAA.
  */
 test('the drawing WebGL context is created without antialiasing', async ({ page }) => {
+  await page.addInitScript(() => {
+    const original = HTMLCanvasElement.prototype.getContext
+    HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, ...args: unknown[]) {
+      if (this.id === 'game-canvas' && (args[0] === 'webgl2' || args[0] === 'webgl') && !this.hasAttribute('data-requested-power-preference')) {
+        this.setAttribute('data-requested-power-preference', (args[1] as WebGLContextAttributes | undefined)?.powerPreference ?? 'missing')
+      }
+      return (original as (...values: unknown[]) => unknown).apply(this, args)
+    } as typeof original
+  })
   await startGameSession(page)
   await expect(page.locator('body')).toHaveAttribute('data-mc-compose-boot', 'running')
 
@@ -20,4 +29,5 @@ test('the drawing WebGL context is created without antialiasing', async ({ page 
   })
 
   expect(antialias).toBe(false)
+  await expect(page.locator('#game-canvas')).toHaveAttribute('data-requested-power-preference', 'high-performance')
 })

@@ -153,6 +153,18 @@ describe('host-owned state', () => {
     expect(input.nativeInputQueue.get()).toEqual(EMPTY_NATIVE_INPUT_QUEUE)
   })
 
+  it('stops handling touch events after the session is disposed', () => {
+    const input = createHostInputState()
+    const surface = new EventTarget()
+    const dispose = installHostTouchLook(surface as HTMLElement, input.touchLook.get, input.touchLook.set)
+    const touch = { identifier: 7, clientX: 10, clientY: 20 }
+    const event = Object.assign(new Event('touchstart', { cancelable: true }), { changedTouches: { item: () => touch } })
+    dispose()
+    surface.dispatchEvent(event)
+    expect(input.touchLook.get()).toEqual(TOUCH_LOOK_CONTROLLER_IDLE)
+    expect(event.defaultPrevented).toBe(false)
+  })
+
   it('shares touch and mouse input with the pause reset', () => {
     const input = createHostInputState()
     const surface = new ElementStub()

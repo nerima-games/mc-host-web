@@ -14,7 +14,7 @@ import { waitForWorld } from './sky-scene'
  * Six items (spawn safety, generation errors, biome count, structure presence,
  * no dark chunk, generation time) run in Node for every seed, with the same
  * generator and spawn search the host uses for a new world. Save and reload run
- * in the browser for the first seeds only. FPS is not measured, and biome count,
+ * in the browser in batches selected by S07_FIRST_SEED. FPS is not measured, and biome count,
  * structure presence and generation time have no agreed threshold, so the case
  * can fail but reads not-run at best.
  */
@@ -131,8 +131,12 @@ for (let first = 1; first <= SEED_COUNT; first += SEEDS_PER_TEST) {
 }
 
 const BROWSER_SEEDS = 10
+const FIRST_BROWSER_SEED = Number(process.env['S07_FIRST_SEED'] ?? '1')
+if (!Number.isInteger(FIRST_BROWSER_SEED) || FIRST_BROWSER_SEED < 1 || FIRST_BROWSER_SEED > SEED_COUNT - BROWSER_SEEDS + 1 || (FIRST_BROWSER_SEED - 1) % BROWSER_SEEDS !== 0) {
+  throw new Error('S07_FIRST_SEED must be the first seed of a ten-seed batch')
+}
 
-for (let seed = 1; seed <= BROWSER_SEEDS; seed += 1) {
+for (let seed = FIRST_BROWSER_SEED; seed < FIRST_BROWSER_SEED + BROWSER_SEEDS; seed += 1) {
   test(`R-01 save and reload, seed ${String(seed)}`, TAG, async ({ page }) => {
     const { x, y, z } = await newWorldSpawn(seed)
     await openScene(page, 'F01', { state: { seed, player: { feetPosition: { x, y, z }, yawRadians: 0, pitchRadians: 0 } } })
@@ -149,6 +153,6 @@ for (let seed = 1; seed <= BROWSER_SEEDS; seed += 1) {
   })
 }
 
-test('R-01 FPS, and save and reload of the other seeds', TAG, () => {
-  test.skip(true, 'not measured: a hosted runner draws in software, so its frame rate says nothing about a player, and opening all 1,000 worlds would take hours; biome count, structure presence and generation time also have no agreed threshold')
+test('R-01 FPS and unagreed thresholds', TAG, () => {
+  test.skip(true, 'not measured: a hosted runner draws in software, so its frame rate says nothing about a player; biome count, structure presence and generation time also have no agreed threshold')
 })

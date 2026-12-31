@@ -1,46 +1,54 @@
-import { BlockAxis, blockPosition, blockTypeOfId, propertyOfBlockId, type BlockType } from '@nerima-games/mc-kernel'
-import { aabbOfCollisionShape, PLAYER_HALF_HEIGHT, PLAYER_HALF_WIDTH } from '@nerima-games/mc-physics'
+import { BlockAxis, blockPosition, blockTypeOfId, type BlockType } from '@nerima-games/mc-kernel'
+import { PLAYER_HALF_HEIGHT, PLAYER_HALF_WIDTH } from '@nerima-games/mc-physics'
 import { CHUNK_HEIGHT } from '@nerima-games/mc-worldgen'
 import { Effect, Result } from 'effect'
 
 import type { DimensionChunkContext } from './chunk-streaming'
+import { hostBlockShapesAt } from './entrypoints/host-physics'
 
 export type Point = Readonly<{ x: number; y: number; z: number }>
 type Box = Readonly<{ minX: number; minY: number; minZ: number; maxX: number; maxY: number; maxZ: number }>
 export type CollisionBoxes = Readonly<{
-  /** The box of a cell that was read before, or undefined for one that was not. */
-  known: (x: number, y: number, z: number) => Box | null | undefined
-  read: (x: number, y: number, z: number) => Effect.Effect<Box | null>
+  read: (x: number, y: number, z: number) => Effect.Effect<ReadonlyArray<Box>>
 }>
 
 const CONTACT_EPSILON = 1e-9
 const HARMFUL_BLOCKS: ReadonlySet<BlockType | undefined> = new Set<BlockType>(['lava', 'fire', 'cactus'])
-const WHOLE_CELL: Box = { minX: 0, minY: 0, minZ: 0, maxX: 1, maxY: 1, maxZ: 1 }
 
 const overlaps = (minA: number, maxA: number, minB: number, maxB: number): boolean =>
   Math.min(maxA, maxB) - Math.max(minA, minB) > CONTACT_EPSILON
 
-const cellKey = (x: number, y: number, z: number): string => `${String(x)},${String(y)},${String(z)}`
-
-/**
- * Reads each cell once. A cell that is not loaded counts as solid, so nobody is put where nothing is known.
- * Above the world there is only air.
- */
-export const collisionBoxesOf = (chunkStore: DimensionChunkContext['chunkStore']): CollisionBoxes => {
-  const known = new Map<string, Box | null>()
+export const collisionBoxesOf = (chunkStore: DimensionChunkContext['chunkStore'], cache = false): CollisionBoxes => {
+  const cells = new Map<string, ReadonlyArray<Box>>()
   return {
-    known: (x, y, z) => y >= CHUNK_HEIGHT ? null : known.get(cellKey(x, y, z)),
-    read: (x, y, z) => y >= CHUNK_HEIGHT
-      ? Effect.succeed(null)
-      : Effect.map(chunkStore.getBlock(blockPosition(BlockAxis(x), BlockAxis(y), BlockAxis(z))), (reading) => {
-          const box = reading._tag === 'Block'
-            ? aabbOfCollisionShape(Result.getOrThrow(propertyOfBlockId(reading.block, 'collisionShape')))
-            : WHOLE_CELL
-          known.set(cellKey(x, y, z), box)
-          return box
-        }),
+    read: (x, y, z) => Effect.sync(() => {
+      if (y < 0 || y >= CHUNK_HEIGHT) return []
+      const key = `${String(x)},${String(y)},${String(z)}`
+      const known = cache ? cells.get(key) : undefined
+      if (known !== undefined) return known
+      const shapes = Result.getOrThrow(hostBlockShapesAt(chunkStore, x, y, z))
+      if (cache) cells.set(key, shapes)
+      return shapes
+    }),
   }
 }
+
+export const supportsFeet = (shapes: ReadonlyArray<Box>, feet: Point): boolean => shapes.some((shape) =>
+  feet.x - PLAYER_HALF_WIDTH < shape.maxX && feet.x + PLAYER_HALF_WIDTH > shape.minX
+  && feet.z - PLAYER_HALF_WIDTH < shape.maxZ && feet.z + PLAYER_HALF_WIDTH > shape.minZ
+  && Math.abs(feet.y - shape.maxY) <= CONTACT_EPSILON,
+)
+
+export const hasSupportAt = (boxes: CollisionBoxes, feet: Point): Effect.Effect<boolean> => Effect.gen(function* () {
+  for (let x = Math.floor(feet.x - PLAYER_HALF_WIDTH); x < feet.x + PLAYER_HALF_WIDTH; x += 1) {
+    for (let z = Math.floor(feet.z - PLAYER_HALF_WIDTH); z < feet.z + PLAYER_HALF_WIDTH; z += 1) {
+      for (let y = Math.floor(feet.y) - 1; y <= Math.floor(feet.y); y += 1) {
+        if (supportsFeet(yield* boxes.read(x, y, z), feet)) return true
+      }
+    }
+  }
+  return false
+})
 
 /** Every cell that an upright box of this size, standing on `feet`, reaches into. */
 const cellsReached = function* (feet: Point, halfWidth: number, height: number): Generator<readonly [x: number, y: number, z: number]> {
@@ -53,25 +61,22 @@ const cellsReached = function* (feet: Point, halfWidth: number, height: number):
 
 /**
  * Whether an upright box of this size, standing on `feet`, stays clear of every block.
- * Starts over after each cell it has to read, which is at most once per cell.
  */
 export const fitsAt = (
   boxes: CollisionBoxes,
   feet: Point,
   halfWidth: number = PLAYER_HALF_WIDTH,
   height: number = PLAYER_HALF_HEIGHT * 2,
-): Effect.Effect<boolean> => Effect.suspend(() => {
+): Effect.Effect<boolean> => Effect.gen(function* () {
   for (const [x, y, z] of cellsReached(feet, halfWidth, height)) {
-    const shape = boxes.known(x, y, z)
-    if (shape === undefined) return Effect.flatMap(boxes.read(x, y, z), () => fitsAt(boxes, feet, halfWidth, height))
-    if (
-      shape !== null
-      && overlaps(feet.x - halfWidth, feet.x + halfWidth, x + shape.minX, x + shape.maxX)
-      && overlaps(feet.y, feet.y + height, y + shape.minY, y + shape.maxY)
-      && overlaps(feet.z - halfWidth, feet.z + halfWidth, z + shape.minZ, z + shape.maxZ)
-    ) return Effect.succeed(false)
+    const shapes = yield* boxes.read(x, y, z)
+    if (shapes.some((shape) =>
+      overlaps(feet.x - halfWidth, feet.x + halfWidth, shape.minX, shape.maxX)
+      && overlaps(feet.y, feet.y + height, shape.minY, shape.maxY)
+      && overlaps(feet.z - halfWidth, feet.z + halfWidth, shape.minZ, shape.maxZ)
+    )) return false
   }
-  return Effect.succeed(true)
+  return true
 })
 
 /** Whether a player standing on `feet` fits there and touches nothing that hurts, in the body or underfoot. */

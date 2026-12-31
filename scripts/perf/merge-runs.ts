@@ -27,6 +27,8 @@ const RunSchema = Schema.Struct({
   }),
   conditions: Schema.Struct({ fixedPose: Flag, freezeAdaptive: Flag, realInput: Flag, teleport: Flag }),
   valid: Schema.Boolean,
+  load: Schema.optionalKey(Schema.Unknown),
+  power: Schema.optionalKey(Schema.Unknown),
 })
 
 export const decodeRuns = (text: string): ReadonlyArray<Run> =>

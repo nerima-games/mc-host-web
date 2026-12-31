@@ -1,6 +1,5 @@
 import { expect, type Page } from '@playwright/test'
 import { BLOCK_TYPES, BlockId, blockIdOf, blockTypeOfId, lightEmissionOfBlockId, propertyOfBlockId, type BlockType } from '@nerima-games/mc-kernel'
-import { aabbOfCollisionShape } from '@nerima-games/mc-physics'
 import { Option, Result } from 'effect'
 import { createServer, type ViteDevServer } from 'vite'
 
@@ -11,15 +10,11 @@ import { callQa } from '../../helpers/qa'
 import { autoStartSessions } from '../../helpers/session'
 import { test } from '../cases/measured.ts'
 import { openSave, type CatalogScene } from './sky-scene'
+import { X12_EXPECTED } from './x12-expected'
 
 const idOf = (block: BlockType) =>Option.getOrThrow(blockIdOf(block))
 
-/** The box the game is expected to collide with, in cell coordinates; `null` when nothing does. */
-const boxOf = (block: BlockType) => aabbOfCollisionShape(Result.getOrThrow(propertyOfBlockId(idOf(block), 'collisionShape')))
-
-const HALF_WIDTH = 0.3
 const HEIGHT = 1.8
-const STEP_HEIGHT = 0.6
 const FLOOR_Y = 199
 
 type Sample = {
@@ -30,6 +25,24 @@ type Sample = {
 
 type Cell = readonly [number, number, number]
 
+const STATES: Partial<Record<BlockType, import('@nerima-games/mc-kernel').BlockStateValues>> = {
+  snow: { layers: 1 },
+  ladder: { facing: 'north', waterlogged: false },
+  amethyst_cluster: { facing: 'up', waterlogged: false },
+  hopper: { facing: 'down', enabled: true },
+  piston_head: { facing: 'north', short: false, type: 'normal' },
+  chorus_plant: { connections: { down: false, north: false, east: false, south: false, west: false, up: false } },
+  end_rod: { facing: 'up' },
+  chest: { facing: 'north', type: 'single', waterlogged: false },
+  door: { facing: 'north', half: 'lower', hinge: 'left', open: false, powered: false },
+  door_open: { facing: 'north', half: 'lower', hinge: 'left', powered: false },
+  oak_stairs: { facing: 'north', half: 'bottom', shape: 'straight', waterlogged: false },
+  purpur_stairs: { facing: 'north', half: 'bottom', shape: 'straight', waterlogged: false },
+  anvil: { facing: 'north' },
+  bed: { facing: 'north', occupied: false, part: 'foot' },
+  brewing_stand: { has_bottle_0: false, has_bottle_1: false, has_bottle_2: false },
+}
+
 /** Stone under every listed cell, the block under test, and a floor far below that stops a fall. */
 const scene = (block: BlockType, target: Cell, stone: ReadonlyArray<Cell>, feet: Cell): CatalogScene => {
   const catchFloor: Cell[] = []
@@ -37,7 +50,7 @@ const scene = (block: BlockType, target: Cell, stone: ReadonlyArray<Cell>, feet:
   return {
     blocks: [
       ...[...catchFloor, ...stone].map(([x, y, z]) => [x, y, z, idOf('stone')] as const),
-      [target[0], target[1], target[2], idOf(block)],
+      [target[0], target[1], target[2], idOf(block), STATES[block]],
     ],
     feetPosition: { x: feet[0], y: feet[1], z: feet[2] },
     ticks: 6000,
@@ -85,28 +98,39 @@ const expectPlaced = async (page: Page, block: BlockType, [x, y, z]: Cell): Prom
   expect(found?.block, `${block} is in the world`).toBe(idOf(block))
 }
 
-test('t3/X-12 expected shapes against an independent source', { tag: '@catalog:t3/X-12' }, () => {
-  test.skip(true, 'not checked: the expected boxes come from the kernel table the game itself collides with, so a wrong table passes')
-})
-
-for (const block of BLOCK_TYPES.filter((name) => name !== 'air')) {
+for (const block of BLOCK_TYPES.filter((name): name is Exclude<BlockType, 'air'> => name !== 'air')) {
   const tag = '@catalog:t3/X-12'
 
   test(`t3/X-12 walking into: ${block}`, { tag }, async ({ page }) => {
     const target: Cell = [8, FLOOR_Y + 1, 6]
     await open(page, scene(block, target, floor(), [8.5, FLOOR_Y + 1, 8.5]))
     await expectPlaced(page, block, target)
-    const end = rest(await hold(page, ['KeyW'], 30))
-    const box = boxOf(block)
-    const face = target[2] + (box?.maxZ ?? 0)
-    if (box !== null && box.maxY > STEP_HEIGHT) {
-      expect(end.z, 'stops at the near face').toBeGreaterThan(face + HALF_WIDTH - 0.05)
-      expect(end.z, 'reaches the near face').toBeLessThan(face + HALF_WIDTH + 0.05)
-    } else {
-      expect(end.z, 'gets into the cell').toBeLessThan(target[2] + 1)
+    const first = await hold(page, ['KeyW'], 30)
+    if (block === 'water' || block === 'lava' || block === 'cobweb') expect(rest(first).z, 'gets into the cell within 30 ticks').toBeLessThan(target[2] + 1)
+    if (block === 'cobweb') expect(rest(first).z, 'is held back').toBeGreaterThan(target[2] - 1)
+    const samples = block === 'cobweb'
+      ? [...first, ...await hold(page, ['KeyW'], 130)]
+      : block === 'water' || block === 'lava' ? [...first, ...await hold(page, ['KeyW'], 70)] : first
+    if (block === 'bed' || block === 'oak_stairs' || block === 'purpur_stairs') {
+      await test.info().attach('trajectory.json', { body: JSON.stringify(samples.map(({ pose, environmentalContact }) => ({ feetPosition: pose.feetPosition, tick: Math.round(environmentalContact.simulationElapsedSecs * 20) }))), contentType: 'application/json' })
     }
-    // A web holds the walker to a quarter of the speed, so 30 ticks cannot carry them through it.
-    if (block === 'cobweb') expect(end.z, 'is held back').toBeGreaterThan(target[2] - 1)
+    const end = rest(samples)
+    const [walk, value] = X12_EXPECTED[block]
+    if (walk === 'stop') {
+      expect(end.z, 'stops at the near face').toBeGreaterThan(target[2] + value - 0.05)
+      expect(end.z, 'reaches the near face').toBeLessThan(target[2] + value + 0.05)
+    } else {
+      if (walk === 'step') {
+        expect(Math.max(...samples.map((sample) => sample.pose.feetPosition.y)), 'steps onto the block').toBeCloseTo(FLOOR_Y + 1 + value, 1)
+        if (block === 'oak_stairs' || block === 'purpur_stairs') {
+          const lower = samples.findIndex(({ pose }) => Math.abs(pose.feetPosition.y - (FLOOR_Y + 1.5)) < 0.05 && pose.feetPosition.z <= 7.3 && pose.feetPosition.z >= 6.5)
+          const upper = samples.findIndex(({ pose }) => Math.abs(pose.feetPosition.y - (FLOOR_Y + 2)) < 0.05 && pose.feetPosition.z <= 7 && pose.feetPosition.z >= 6)
+          expect(lower, 'visits the lower step').toBeGreaterThanOrEqual(0)
+          expect(upper, 'visits the upper step after the lower step').toBeGreaterThan(lower)
+        }
+      }
+      expect(end.z, 'clears the far face').toBeLessThan(target[2] - 0.3)
+    }
   })
 
   test(`t3/X-12 standing on: ${block}`, { tag }, async ({ page }) => {
@@ -115,33 +139,31 @@ for (const block of BLOCK_TYPES.filter((name) => name !== 'air')) {
     // Standing needs no input, and taking none judges a player in lava before the lava kills them.
     await openSave(page, [], scene(block, target, [...floor(target), [8, FLOOR_Y - 1, 8]], [8.5, FLOOR_Y + 2, 8.5]))
     await expectPlaced(page, block, target)
-    // Sinking through water takes far longer than falling the same height.
     const samples = await hold(page, [], 100)
+    if (block === 'water') {
+      await test.info().attach('trajectory.json', { body: JSON.stringify(samples.map(({ pose, environmentalContact }) => ({ feetPosition: pose.feetPosition, tick: Math.round(environmentalContact.simulationElapsedSecs * 20) }))), contentType: 'application/json' })
+    }
     if (block === 'end_portal') {
       // "it is instantly taken to the other dimension": https://minecraft.wiki/w/End_portal_(block)
       expect(samples.at(-1)!.dimension, 'touching the portal moves the player to the End').toBe('end')
       return
     }
     const end = rest(samples)
-    // Water pushes an idle player up, so the feet come to rest just inside it instead of on the floor.
     if (block === 'water') expect(end.y, 'gets into the water').toBeLessThan(FLOOR_Y + 0.95)
-    else expect(end.y).toBeCloseTo(FLOOR_Y + (boxOf(block)?.maxY ?? 0), 1)
+    else expect(end.y).toBeCloseTo(FLOOR_Y + X12_EXPECTED[block][2], 1)
   })
 
   test(`t3/X-12 sneaking to the edge of: ${block}`, { tag }, async ({ page }) => {
     test.skip(block === 'lava', 'not checked: the player starts inside the lava and stays at z=8.5 under input, so there is no edge to reach; death is the likely cause, health was not recorded')
     const target: Cell = [8, FLOOR_Y + 1, 8]
-    const box = boxOf(block)
-    // A low box inset from the cell (a pressure plate) ends before the stone under it does, so the sneak ends on the stone.
-    const endsOnStone = box !== null && box.maxY <= STEP_HEIGHT && box.minZ > 0
-    const top = FLOOR_Y + 1 + (endsOnStone ? 0 : box?.maxY ?? 0)
+    const [, , , sneakY, sneakZ] = X12_EXPECTED[block]
+    const top = FLOOR_Y + 1 + sneakY
     await open(page, scene(block, target, [[8, FLOOR_Y, 8]], [8.5, FLOOR_Y + 2, 8.5]))
     await hold(page, [], 20)
     await expectPlaced(page, block, target)
     const samples = await hold(page, ['ShiftLeft', 'KeyW'], 60)
     expect(Math.min(...samples.map((sample) => sample.pose.feetPosition.y)), 'does not drop off').toBeCloseTo(top, 1)
-    // A box taller than a step is the support to the edge; otherwise the stone under it is.
-    const edge = target[2] + (box !== null && box.maxY > STEP_HEIGHT ? box.minZ : 0) - HALF_WIDTH
+    const edge = target[2] + sneakZ
     expect(rest(samples).z, 'reaches the edge').toBeLessThan(edge + 0.05)
     expect(rest(samples).z, 'stays over the edge').toBeGreaterThan(edge - 0.05)
   })
@@ -153,11 +175,12 @@ for (const block of BLOCK_TYPES.filter((name) => name !== 'air')) {
     await expectPlaced(page, block, target)
     const samples = await hold(page, ['Space'], 40)
     const highest = Math.max(...samples.map((sample) => sample.pose.feetPosition.y))
-    const box = boxOf(block)
-    if (box === null) expect(highest, 'jumps into the cell').toBeGreaterThan(target[1] + 0.5 - HEIGHT)
+    const jump = X12_EXPECTED[block][5]
+    if (jump === null) expect(highest, 'jumps into the cell').toBeGreaterThan(target[1] + 0.5 - HEIGHT)
     else {
       expect(highest, 'leaves the floor').toBeGreaterThan(FLOOR_Y + 1.05)
-      expect(highest, 'head stops under the block').toBeLessThanOrEqual(target[1] + box.minY - HEIGHT + 0.01)
+      expect(highest, 'reaches the expected apex').toBeGreaterThanOrEqual(FLOOR_Y + 1 + jump - 0.01)
+      expect(highest, 'does not exceed the expected apex').toBeLessThanOrEqual(FLOOR_Y + 1 + jump + 0.01)
     }
   })
 }
@@ -199,9 +222,28 @@ test.describe('t3/X-13 block light', () => {
   })
   test.afterAll(async () => { await server.close() })
 
-  const captureLight = (page: Page, cells: ReadonlyArray<Column>): Promise<void> => page.evaluate(({ boardY, boardCells }) => {
+  const captureLight = (page: Page, cells: ReadonlyArray<Column>): Promise<void> => page.evaluate(async ({ boardY, boardCells }) => {
     const readings: Record<string, { upload: number; blockLight: number }> = {}
     Reflect.set(window, '__LIGHT_READINGS__', readings)
+    const modules = performance.getEntriesByType('resource').map((entry) => entry.name)
+      .filter((name) => new URL(name).pathname.endsWith('/node_modules/.vite/deps/three.js'))
+    if (modules.length !== 1) throw new Error('Expected one Three.js module')
+    const three = await import(modules[0]!) as typeof import('three')
+    const opaquePositions = new WeakSet<Float32Array>()
+    const add = three.Object3D.prototype.add
+    three.Object3D.prototype.add = function (...objects) {
+      for (const object of objects) {
+        if (!(object instanceof three.Mesh) || !(object.material instanceof three.ShaderMaterial)) continue
+        const material = object.material
+        const positions = object.geometry.getAttribute('position')
+        if (!material.transparent && material.uniforms['uAlphaTest']?.value === 0 &&
+          object.geometry.getAttribute('tileIndex') !== undefined && positions?.array instanceof Float32Array) {
+          opaquePositions.add(positions.array)
+        }
+      }
+      add.apply(this, objects)
+      return this
+    }
     let upload = 0
     // A chunk layer uploads its positions first and then its colors.
     let positions: Float32Array | undefined
@@ -209,7 +251,7 @@ test.describe('t3/X-13 block light', () => {
     WebGL2RenderingContext.prototype.bufferData = function (this: WebGL2RenderingContext, ...args: unknown[]): void {
       const data = args[1]
       if (data instanceof Float32Array && data.some((value, index) => index % 3 === 1 && value >= boardY)) {
-        positions = data
+        positions = opaquePositions.has(data) ? data : undefined
       } else if (data instanceof Uint8Array && positions !== undefined && data.length === positions.length) {
         upload += 1
         boardCells.forEach((cell, name) => {

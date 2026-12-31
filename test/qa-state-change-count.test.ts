@@ -92,7 +92,7 @@ describe('QA state change count', () => {
       },
       get render(): never { throw stop },
       get gameplay(): never { throw stop },
-      get persistence(): never { throw stop },
+      get persistence() { return { requestFlush: async () => undefined, t1History: () => null } },
       get ui(): never { throw stop },
       get audio(): never { throw stop },
       get lifecycle(): never { throw stop },

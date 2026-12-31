@@ -30,7 +30,6 @@ import {
   MapLedgerSchema,
   MapSnapshotSchema,
   itemStack,
-  emptyBrewingState,
   EntitySerial,
   makeWorldCommitCoordinator,
   NETHER_WART_MATURITY_SECS,
@@ -55,6 +54,7 @@ import {
   GAMEPLAY_PLAYER_OWNER_ID,
   GAMEPLAY_PLAYER_STORAGE_OWNER_ID,
   GAMEPLAY_VITALS_OWNER_ID,
+  GameplayEntityRosterSchema,
   gameplayOwnerRegistrations,
   emptyStatusEffectState,
   hostileMobSnapshot,
@@ -136,6 +136,35 @@ const deferred = <T>() => {
 }
 
 describe('session save coordinator', () => {
+  it('waits for publication and sweep before quiescing and rejects later saves', async () => {
+    const publication = deferred<void>()
+    const sweep = deferred<void>()
+    const sweepStarted = deferred<void>()
+    let count = 0
+    const coordinator = createSessionSaveCoordinator({
+      archive: savedArchive(),
+      snapshotResidents: async () => [],
+      currentGeneration: () => 0,
+      snapshotState: async () => 0,
+      publish: async () => { if (++count === 2) await publication.promise },
+      sweep: () => { sweepStarted.resolve(); return sweep.promise },
+    })
+    await coordinator.requestSave()
+    const saving = coordinator.requestSave()
+    let settled = false
+    const closing = coordinator.quiesce().then(() => { settled = true })
+    await expect(coordinator.requestSave()).rejects.toThrow('the session is closing')
+    expect(settled).toBe(false)
+    publication.resolve()
+    await saving
+    await sweepStarted.promise
+    expect(settled).toBe(false)
+    sweep.resolve()
+    await closing
+    expect(settled).toBe(true)
+    await coordinator.quiesce()
+  })
+
   it('retains chunks after an aborted publication and drains the queued save independently', async () => {
     const publications: Array<SessionSavePublication<number>> = []
     const firstPublish = deferred<void>()
@@ -573,7 +602,7 @@ describe('owner-backed save state', () => {
       })),
       entities: EMPTY_ENTITY_ROSTERS,
       villagers: EMPTY_VILLAGER_STATE,
-      brewing: Result.getOrThrow(emptyBrewingState()),
+      brewing: { stands: [] },
       statusEffects: emptyStatusEffectState(),
       end: EMPTY_END_STATE,
     }
@@ -621,7 +650,7 @@ describe('owner-backed save state', () => {
     }
     const encoded = await Effect.runPromise(Schema.encodeEffect(SESSION_FORMAT.schema)(head))
     const decoded = await Effect.runPromise(Schema.decodeUnknownEffect(SESSION_FORMAT.schema)(encoded))
-    expect(SESSION_FORMAT_VERSION).toBe(24)
+    expect(SESSION_FORMAT_VERSION).toBe(25)
     expect(decoded.state.crops).toEqual(loaded.crops)
     const restored = await Effect.runPromise(makeRestoredCoordinator(decoded.state))
     expect((await Effect.runPromise(restored.snapshot(GAMEPLAY_CROPS_OWNER_ID, CropSnapshotSchema))).state)
@@ -753,11 +782,29 @@ const generatedSessionState = async (): Promise<SessionState> => {
     crops: await Effect.runPromise(Schema.decodeUnknownEffect(CropSnapshotSchema)({ crops: [] })),
     entities: EMPTY_ENTITY_ROSTERS,
     villagers: EMPTY_VILLAGER_STATE,
-    brewing: Result.getOrThrow(emptyBrewingState()),
+    brewing: { stands: [] },
     statusEffects: emptyStatusEffectState(),
     end: EMPTY_END_STATE,
   }
 }
+
+it('round-trips a squid\'s time out of water through session storage and the entities owner', async () => {
+  const storage = await Effect.runPromise(makeInMemoryStorage)
+  const layer = Layer.succeed(StoragePort, storage)
+  const base = await generatedSessionState()
+  const squid = { id: 'squid-0', kind: 'squid', feetPosition: { x: 0, y: 64, z: 0 }, healthPoints: 10,
+    behaviour: { _tag: 'EcosystemMob', attackCooldownTicks: 0, motionPhase: 0, provoked: false,
+      hasHeadProtection: false, burningTicks: 0, squidDryTicks: 123 } }
+  const state: SessionState = { ...base, entities: { ...base.entities,
+    overworld: { entities: [squid], nextSerial: 1 } } }
+  await Effect.runPromise(saveSession({ sessionId: 'squid-world', revision: 'r1',
+    metadata: { name: 'Squid World', mode: 'survival', difficulty: 'normal' }, state, chunks: [] }).pipe(Effect.provide(layer)))
+  const reopened = Option.getOrThrow(await Effect.runPromise(loadSession('squid-world').pipe(Effect.provide(layer))))
+  const roster = Schema.decodeUnknownSync(GameplayEntityRosterSchema)({
+    entities: reopened.state.entities.overworld.entities.map((entity) => ({ ...entity, dimension: 'overworld' })), nextSerial: 1,
+  })
+  expect(roster.entities[0]?.behaviour).toMatchObject({ squidDryTicks: 123 })
+})
 
 it('round-trips a map and its item through the owner and storage adapter in isolated worlds', async () => {
   const storage = await Effect.runPromise(makeInMemoryStorage)
@@ -859,7 +906,7 @@ describe('session save failure messages', () => {
     const state = await generatedSessionState()
     const futureHead = Result.getOrThrow(sealSaveEnvelope({
       format: SaveFormatName(SESSION_FORMAT_NAME),
-      version: SaveFormatVersion(25),
+      version: SaveFormatVersion(26),
       payload: {
         sessionId: 'host-world',
         revision: 'r1',
@@ -873,7 +920,7 @@ describe('session save failure messages', () => {
     const rejection = await rejectionOfHostSave(Layer.succeed(StoragePort, storage))
 
     expect(rejection).toBeInstanceOf(SessionIncompatibleError)
-    expect(rejection).toMatchObject({ reason: 'future-version', storedVersion: 25, currentVersion: 24 })
+    expect(rejection).toMatchObject({ reason: 'future-version', storedVersion: 26, currentVersion: 25 })
     expect(sessionSaveFailureMessage(rejection)).toBe(
       'This world was saved by a newer version. Saving is blocked so it is not overwritten.',
     )

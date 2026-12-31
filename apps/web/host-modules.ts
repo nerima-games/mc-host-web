@@ -52,6 +52,7 @@ import {
 } from '@nerima-games/mc-compose'
 import { type PersistedLeverState } from './session-persistence'
 import { askServerForPortalTravel, type SendPortalUse } from './multiplayer-portal-walk'
+import { isRedstoneComponentBlock } from './redstone-container-runtime'
 
 /** mc-sim's EntityManager tag, typed for the host's mob behaviour. */
 export const MobEntityManager: Context.Service<EntityManager, EntityManagerApi<MobBehaviour>> =
@@ -118,6 +119,7 @@ export type HostModulesDeps = {
   readonly simState: SimFrameState
   readonly gameplayState: GameplayFrameState
   readonly gameplayCommit: GameplayCommitServices
+  readonly markRedstoneDirty: () => void
   // Required: without it mx-gameplay refuses door and stair placement, records
   // crop-age projection as PortUnavailable, and never grows saplings.
   readonly gameplayBlockStateWorld: GameplayBlockStateWorldApi
@@ -137,6 +139,37 @@ export type HostModulesDeps = {
  * type, so it is read from the public function's ninth parameter.
  */
 export type GameplayCommitServices = NonNullable<Parameters<typeof gameplayStages>[8]>
+
+export const gameplayStagesWithFluidNotification = (
+  makeStages: (commit: GameplayCommitServices) => ReadonlyArray<StageRegistration>,
+  commit: GameplayCommitServices,
+  store: Pick<ChunkStoreApi, 'getBlock'>,
+  markRedstoneDirty: () => void,
+): ReadonlyArray<StageRegistration> => {
+  const coordinator = commit.coordinator
+  const fluidStages = makeStages({
+    ...commit,
+    coordinator: {
+      ...coordinator,
+      commit: (request) => Effect.uninterruptible(Effect.gen(function* () {
+        const edits = request.blockWrite?.edits ?? []
+        const before = yield* Effect.forEach(edits, (edit) => store.getBlock(edit.position))
+        const affectsRedstone = edits.some((edit, index) => {
+          const old = before[index]
+          return isRedstoneComponentBlock(edit.block) || old?._tag !== 'Block' || isRedstoneComponentBlock(old.block)
+        })
+        const result = yield* coordinator.commit(request)
+        if (affectsRedstone) yield* Effect.sync(markRedstoneDirty)
+        return result
+      })),
+    },
+  })
+  const fluidStage = fluidStages.find((stage) => stage.id === GAMEPLAY_STAGE_IDS.fluids)
+  if (fluidStage === undefined) throw new Error('gameplay fluid stage is missing')
+  return makeStages(commit).map((stage) => stage.id === GAMEPLAY_STAGE_IDS.fluids
+    ? fluidStage
+    : stage)
+}
 
 /** A registered module whose stages were built from `HostServices`. */
 export type HostGameModule = GameModule<
@@ -158,6 +191,7 @@ export const registerHostModules = (deps: HostModulesDeps): Effect.Effect<Readon
     simState,
     gameplayState,
     gameplayCommit,
+    markRedstoneDirty,
     gameplayBlockStateWorld,
     isActiveDimension,
     poweredRails,
@@ -235,7 +269,7 @@ export const registerHostModules = (deps: HostModulesDeps): Effect.Effect<Readon
       const player = yield* PlayerService
       // mx-gameplay 0.11.0 drops `_inventory` and `_player` without reading
       // them, so no inventory or player service needs to reach the stages here.
-      const stages = gameplayStages(
+      const makeStages = (commit: GameplayCommitServices) => gameplayStages(
         gameplayState,
         store,
         roster,
@@ -262,9 +296,10 @@ export const registerHostModules = (deps: HostModulesDeps): Effect.Effect<Readon
           mobSimulation: multiplayer === undefined,
           playerInvulnerable: isCreativeMode,
         },
-        gameplayCommit,
+        commit,
         gameplayBlockStateWorld,
       )
+      const stages = gameplayStagesWithFluidNotification(makeStages, gameplayCommit, store, markRedstoneDirty)
       // The survival-hunger stage ticks the vitals owner on every frame and
       // has no option to stop. Hunger is local only in single-player survival:
       // in multiplayer the server's vitals overwrite the owner, and creative has

@@ -710,7 +710,7 @@
       "seq": 2,
       "envelope": {
         "format": "@nerima-games/mc-compose/session",
-        "version": 24,
+        "version": 25,
         "payload": {
           "sessionId": "fixture-j14",
           "revision": "fixture-r1",
@@ -887,15 +887,7 @@
               }
             },
             "brewing": {
-              "bottles": [
-                null,
-                null,
-                null
-              ],
-              "ingredient": null,
-              "fuel": null,
-              "fuelCharges": 0,
-              "brewProgressSecs": 0
+              "stands": []
             },
             "statusEffects": {
               "effects": []
@@ -934,8 +926,8 @@
         },
         "integrity": {
           "algorithm": "fnv1a32",
-          "byteLength": 2236,
-          "checksum": "04785389"
+          "byteLength": 2154,
+          "checksum": "22839f72"
         }
       }
     }

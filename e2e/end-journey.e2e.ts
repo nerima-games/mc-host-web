@@ -29,6 +29,7 @@ type EntitySnapshot = {
   readonly kind: string
   readonly healthPoints: number
   readonly item?: string
+  readonly count?: number
 }
 
 type RenderedEntitySnapshot = {
@@ -218,14 +219,24 @@ const collectMobDrop = async (
       (await snapshot(page)).vitals.totalExperience
     )).toBeGreaterThan(experienceBeforeKill)
 
-    const beforePickup = itemCount(await snapshot(page), item)
-    if ((await snapshot(page)).entities.some((entity) => entity.kind === 'dropped_item' && entity.item === item)) {
-      await callQa(page, 'gameplay.targetNearestDroppedItem')
-      await expect.poll(async () => itemCount(await snapshot(page), item)).toBeGreaterThan(beforePickup)
+    const beforePickup = await snapshot(page)
+    const drops = beforePickup.entities.filter((entity) => entity.kind === 'dropped_item' && entity.item === item)
+    const expectedCount = drops.reduce((total, drop) => {
+      if (drop.count === undefined) throw new Error(`missing count for dropped ${item}`)
+      return total + drop.count
+    }, itemCount(beforePickup, item))
+    if (drops.length > 0) {
+      try {
+        await callQa(page, 'gameplay.targetNearestDroppedItem')
+      } catch (error) {
+        if (!(error instanceof Error && error.message.includes('no dropped item found'))) throw error
+      }
     }
+    await expect.poll(async () => itemCount(await snapshot(page), item)).toBe(expectedCount)
   }
 
   const collected = itemCount(await snapshot(page), item)
+  if (collected >= required) return
   throw new Error(
     `failed to collect ${String(required)} ${item} from ${String(required * 8)} full-health ${mob} encounters; collected ${String(collected)}`,
   )
@@ -240,27 +251,35 @@ test('completes and persists a survival End journey without progression-state se
   const inventory = page.locator('#inventory-root')
   const craftingCells = inventory.locator('[data-region="crafting-grid"] [data-mx-ui="slot"]')
   const output = inventory.locator('[data-mx-ui="crafting-output"]')
+  const placeIngredient = async (item: string, cell: number): Promise<void> => {
+    const source = inventoryItemSlot(inventory, item)
+    const region = await source.evaluate((element) => element.closest('[data-region]')?.getAttribute('data-region'))
+    const index = await source.getAttribute('data-slot-index')
+    const originalSlot = inventory.locator(`[data-region="${region}"] [data-mx-ui="slot"][data-slot-index="${index}"]`)
+    await source.click()
+    await craftingCells.nth(cell).click({ button: 'right' })
+    await originalSlot.click()
+  }
   await grantPointerLock(page)
 
+  expect(itemCount(await snapshot(page), 'ender_pearl')).toBe(0)
   await collectMobDrop(page, canvas, 'enderman', 'ender_pearl', EYES_REQUIRED)
   const rodsRequired = Math.ceil(EYES_REQUIRED / 2)
+  expect(itemCount(await snapshot(page), 'blaze_rod')).toBe(0)
   await collectMobDrop(page, canvas, 'blaze', 'blaze_rod', rodsRequired)
 
   await callQa(page, 'gameplay.enterCraftingRefuge')
   await failOnDeath(page, async () => {
     await page.keyboard.press('KeyE')
     for (let crafted = 0; crafted < rodsRequired; crafted += 1) {
-      await inventoryItemSlot(inventory, 'blaze_rod').click()
-      await craftingCells.nth(0).click()
+      await placeIngredient('blaze_rod', 0)
       await expect(output).toHaveAttribute('aria-label', 'クラフト結果: ブレイズパウダー、2 個')
       await output.click()
     }
     await expect.poll(async () => itemCount(await snapshot(page), 'blaze_powder')).toBeGreaterThanOrEqual(EYES_REQUIRED)
     for (let crafted = 0; crafted < EYES_REQUIRED; crafted += 1) {
-      await inventoryItemSlot(inventory, 'ender_pearl').click()
-      await craftingCells.nth(0).click()
-      await inventoryItemSlot(inventory, 'blaze_powder').click()
-      await craftingCells.nth(1).click()
+      await placeIngredient('ender_pearl', 0)
+      await placeIngredient('blaze_powder', 1)
       await expect(output).toHaveAttribute('aria-label', 'クラフト結果: エンダーの目、1 個')
       await output.click()
     }
@@ -340,6 +359,7 @@ test('completes and persists a survival End journey without progression-state se
     entity.kind === 'dropped_item' && entity.item === 'eye_of_ender'
   ))).toBe(false)
 
+  expect((await snapshot(page)).end.portalComplete).toBe(false)
   for (let frame = 0; frame < 12; frame += 1) {
     if ((await snapshot(page)).end.portalComplete) break
     const eyesBeforeInsert = itemCount(await snapshot(page), 'eye_of_ender')

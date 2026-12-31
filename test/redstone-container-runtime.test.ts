@@ -1,15 +1,18 @@
-import { BlockAxis, BlockId, PositionAxis, blockIdOf as registeredBlockIdOf, blockPosition as kernelBlockPosition, ChunkAxis, chunkCoord as kernelChunkCoord, DeltaTimeSecs, DimensionIdSchema, EpochMillis, FixedClockLayer, MonotonicTimeSecs, NonNegativeTickCount, WorldIdSchema, WorldWriteBatchSchema, capabilityOfBlockId, EnchantmentLevel, type WorldWriteBatch, type BlockType, type BlockPosition } from '@nerima-games/mc-kernel'
-import { Context, Effect, Exit, Layer, Option, Result, Schema, Scope } from 'effect'
+import { BlockAxis, BlockId, PositionAxis, blockPositionKeyOf, blockIdOf as registeredBlockIdOf, blockPosition as kernelBlockPosition, ChunkAxis, chunkCoord as kernelChunkCoord, DeltaTimeSecs, DimensionIdSchema, EpochMillis, FixedClockLayer, MonotonicTimeSecs, NonNegativeTickCount, WorldIdSchema, WorldWriteBatchSchema, capabilityOfBlockId, EnchantmentLevel, type WorldWriteBatch, type BlockType, type BlockPosition } from '@nerima-games/mc-kernel'
+import { Context, Effect, Exit, Layer, Option, Ref, Result, Schema, Scope } from 'effect'
 import {
   CONTAINER_STORAGE_SNAPSHOT_VERSION,
   containerIdAt,
   containerCapacity,
   EntitySerial,
+  emptyBrewingState,
+  setBrewingBottle,
   makeBrewingService,
   makeSimFrameState,
   makeTimeService,
   makeVehicleService,
   makeWorldCommitCoordinator,
+  WorldRevisionConflict,
   itemStack as makeItemStack,
   type ItemStack,
 } from '@nerima-games/mc-sim'
@@ -37,9 +40,11 @@ import {
   GAMEPLAY_VITALS_OWNER_ID,
   GameplayEntityRosterSchema,
   gameplayOwnerRegistrations,
+  gameplayStages,
   makeGameplayFrameStateForOwner,
   type DroppedItemSpawn,
   type GeneratedWorld,
+  type GameplayFrameState,
   type MobBehaviour,
 } from '@nerima-games/mx-gameplay'
 import {
@@ -57,10 +62,11 @@ import {
 } from '@nerima-games/mx-redstone'
 import { InMemoryStorageLayer } from '@nerima-games/mc-save'
 import { composeGame } from '@nerima-games/mc-compose'
-import { InputServiceLayer, NO_CHUNK_SYNC, NO_DRAW_TARGET } from '@nerima-games/mc-render'
+import { defaultBindings, INITIAL_INPUT_SEQUENCE, InputServiceLayer, NO_CHUNK_SYNC, NO_DRAW_TARGET, type InputSnapshot } from '@nerima-games/mc-render'
 import { makeUiFrameState } from '@nerima-games/mx-ui'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { createContainerMachineStatus } from '../apps/web/container-machine-status'
+import { makeBrewingStands } from '../apps/web/brewing-stands'
 import {
   chestStorageSlotCount,
   containerKindForStorageBlock,
@@ -83,12 +89,28 @@ import { loadSession, loadSessionChunks, saveSession, snapshotResidentChunks } f
 import { sessionState } from './fixtures/session-state'
 import { makeWorldWritePortFromCoordinator } from '../apps/web/world-write-port'
 import { makeOwnerBackedHost } from '../apps/web/owner-backed-services'
-import { makeHostServiceContext, registerHostModules } from '../apps/web/host-modules'
+import { gameplayStagesWithFluidNotification, makeHostServiceContext, registerHostModules } from '../apps/web/host-modules'
+import { createMutableState } from '../apps/web/mutable-state'
+import { runTickFrameInput } from '../apps/web/tick/frame-input'
+import type { H5aFrameInputContext } from '../apps/web/tick/h5a-context'
+import { EMPTY_NATIVE_INPUT_QUEUE } from '../apps/web/native-input-queue'
 import { makeHostGameplayBlockStateWorld } from '../apps/web/gameplay-block-state-world'
 import { initializeSessionWorld } from '../apps/web/session-world'
 import { snapshotOwnedSessionState } from '../apps/web/session-save-coordinator'
 import { createDroppedItemLifetimeTracker } from '../apps/web/dropped-item-lifetime'
 import { gameplayOwnerInitialState } from '../apps/web/session-restoration'
+
+const blockLookup = vi.hoisted(() => ({ enabled: false, calls: 0 }))
+vi.mock('@nerima-games/mc-kernel', async (importOriginal) => {
+  const original = await importOriginal<typeof import('@nerima-games/mc-kernel')>()
+  return {
+    ...original,
+    blockIdOf: (...args: Parameters<typeof original.blockIdOf>) => {
+      if (blockLookup.enabled) blockLookup.calls += 1
+      return original.blockIdOf(...args)
+    },
+  }
+})
 
 // Fixtures use registered built-ins and valid stack/coordinate inputs.
 const blockIdOf = (type: BlockType): BlockId => Option.getOrThrow(registeredBlockIdOf(type))
@@ -241,6 +263,143 @@ const tickRedstone = async (harness: Harness, gameTicks = 8) => {
   }
 }
 
+const registeredFluidStage = async (harness: Harness, coordinator: Harness['coordinator'], state: GameplayFrameState, markRedstoneDirty: () => void) => {
+  const scope = Effect.runSync(Scope.make())
+  const services = await Effect.runPromise(Effect.provideService(Effect.gen(function* () {
+    return makeHostServiceContext({
+      time: yield* makeTimeService(), player: harness.world.player, vehicles: yield* makeVehicleService(),
+      entities: harness.world.entities, chunkStore: harness.world.worldgenChunkStore,
+      worldWrite: makeWorldWritePortFromCoordinator(coordinator),
+      inputContext: yield* Layer.build(InputServiceLayer()),
+      redstoneContext: Context.make(RedstoneWorldRuntime, harness.runtimeContext.redstoneRuntime),
+    })
+  }), Scope.Scope, scope))
+  const dimensions = { overworld: harness.dimension, nether: Schema.decodeUnknownSync(DimensionIdSchema)('nether'), end: Schema.decodeUnknownSync(DimensionIdSchema)('end') }
+  const modules = await Effect.runPromise(Effect.gen(function* () {
+    return yield* registerHostModules({
+      services, renderQuality: undefined, draw: NO_DRAW_TARGET, chunkSync: NO_CHUNK_SYNC,
+      uiFrameState: yield* makeUiFrameState, simState: yield* makeSimFrameState, gameplayState: state,
+      gameplayCommit: { coordinator, playerOwnerId: GAMEPLAY_PLAYER_OWNER_ID, playerStorageOwnerId: GAMEPLAY_PLAYER_STORAGE_OWNER_ID },
+      gameplayBlockStateWorld: makeHostGameplayBlockStateWorld({ coordinator, chunkStores: { forDimension: () => harness.world.worldgenChunkStore }, dimensionIds: dimensions }),
+      markRedstoneDirty, isActiveDimension: () => true, poweredRails: new Set(), leverKeyOf: (lever) => JSON.stringify(lever),
+      getMountedVehicleId: () => undefined, setMountedVehicleId: () => {}, getVehicleControls: () => ({ throttle: 0, steering: 0 }),
+      multiplayer: undefined, sendPortalUseCommand: () => false, isCreativeMode: false,
+    })
+  }))
+  const stage = modules.find((module) => module.name === '@nerima-games/mx-gameplay')?.frameStages.find((candidate) => candidate.id === 'gameplay:fluids')
+  if (stage === undefined) throw new Error('fluid stage is missing')
+  return { stage, close: () => Effect.runPromise(Scope.close(scope, Exit.void)) }
+}
+
+it('turns off a lamp after lava washes away its redstone torch', async () => {
+  const harness = await makeRuntimeHarness()
+  try {
+    await placeBlocks(harness, [
+      [{ x: 6, y: 200, z: 7 }, 'redstone_torch'],
+      [{ x: 6, y: 200, z: 6 }, 'stone'],
+      [{ x: 7, y: 200, z: 6 }, 'redstone_lamp'],
+      [{ x: 6, y: 200, z: 8 }, 'lava'],
+      [{ x: 6, y: 199, z: 8 }, 'stone'],
+    ])
+    expect((await settleRedstone(harness)).lit).toContain('7,200,6')
+    const coordinator = await Effect.runPromise(makeWorldCommitCoordinator({
+      world: Schema.decodeUnknownSync(WorldIdSchema)('fluid-test'),
+      owners: gameplayOwnerRegistrations(),
+      chunkStores: { forDimension: () => harness.world.worldgenChunkStore },
+    }))
+    const state = await Effect.runPromise(makeGameplayFrameStateForOwner({ coordinator, vitalsOwnerId: GAMEPLAY_VITALS_OWNER_ID }))
+    const dirty = createMutableState(false)
+    const { stage, close } = await registeredFluidStage(harness, coordinator, state, () => dirty.set(true))
+    await Effect.runPromise(Ref.set(state.fluidFrontier, [{ key: blockPositionKeyOf(blockPosition(6, 200, 8)), kind: 'lava' }]))
+    for (let tick = 0; tick < 30; tick += 1) await Effect.runPromise(stage.run(0.05 as never) as Effect.Effect<void>)
+    expect(await readWorldBlock(harness.world, { x: 6, y: 200, z: 7 })).toEqual({ _tag: 'Block', block: blockIdOf('lava') })
+    const context = {
+      state: {
+        redstoneDirty: dirty, previousSecs: createMutableState(undefined), simulationElapsedSecs: createMutableState(0),
+        inventoryOpen: createMutableState(true), tradeOpen: createMutableState(false), brewingOpen: createMutableState(false),
+        vehicleControls: createMutableState({ throttle: 0, steering: 0 }), nativeInputQueue: createMutableState(EMPTY_NATIVE_INPUT_QUEUE),
+      },
+      firstFrameSecs: 0.05, clampDelta: DeltaTimeSecs,
+      paused: () => false, travelling: () => false, multiplayer: undefined,
+      syncRedstoneSnapshot: () => { Effect.runSync(harness.runtime.syncRedstoneSnapshot(harness.dimensionContext)); dirty.set(false) },
+      refreshWatchedParts: () => Effect.runSync(harness.runtime.refreshWatchedParts(harness.dimensionContext)),
+      playerIsDead: () => false, syncTouchControls: () => {}, overlayOpen: () => false,
+      inputApi: { wasActionJustTriggered: () => Effect.succeed(false), isActionActive: () => Effect.succeed(false) },
+      resetPrimaryAttackGesture: () => {}, bowInteractionLocked: () => false,
+    } as unknown as H5aFrameInputContext
+    const input = { sequence: INITIAL_INPUT_SEQUENCE, bindings: defaultBindings(), pressed: new Set(), justPressed: new Set(), wheelSteps: 0 } as unknown as InputSnapshot
+    runTickFrameInput(context, MonotonicTimeSecs(1), input)
+    expect((await tickRedstone(harness)).darkened).toContain('7,200,6')
+    await close()
+  } finally {
+    await harness.close()
+  }
+})
+
+it('does not notify redstone when a fluid block commit fails', async () => {
+  const harness = await makeRuntimeHarness()
+  try {
+    await placeBlocks(harness, [
+      [{ x: 6, y: 200, z: 7 }, 'redstone_torch'],
+      [{ x: 6, y: 200, z: 8 }, 'lava'],
+      [{ x: 6, y: 199, z: 8 }, 'stone'],
+    ])
+    const coordinator = await Effect.runPromise(makeWorldCommitCoordinator({
+      world: Schema.decodeUnknownSync(WorldIdSchema)('fluid-failure-test'),
+      owners: gameplayOwnerRegistrations(),
+      chunkStores: { forDimension: () => harness.world.worldgenChunkStore },
+    }))
+    let attempts = 0
+    const failingCoordinator = {
+      ...coordinator,
+      commit: (request: Parameters<typeof coordinator.commit>[0]) => {
+        attempts += 1
+        return Effect.fail(new WorldRevisionConflict({ expected: request.expectedRevision, actual: request.expectedRevision }))
+      },
+    }
+    const state = await Effect.runPromise(makeGameplayFrameStateForOwner({ coordinator, vitalsOwnerId: GAMEPLAY_VITALS_OWNER_ID }))
+    const notify = vi.fn()
+    const stage = gameplayStagesWithFluidNotification(
+      (commit) => gameplayStages(state, harness.world.worldgenChunkStore, harness.world.entities, undefined, undefined, undefined as never, undefined, {}, commit),
+      { coordinator: failingCoordinator, playerOwnerId: GAMEPLAY_PLAYER_OWNER_ID, playerStorageOwnerId: GAMEPLAY_PLAYER_STORAGE_OWNER_ID },
+      harness.world.worldgenChunkStore,
+      notify,
+    ).find((candidate) => candidate.id === 'gameplay:fluids')!
+    await Effect.runPromise(Ref.set(state.fluidFrontier, [{ key: blockPositionKeyOf(blockPosition(6, 200, 8)), kind: 'lava' }]))
+    for (let tick = 0; tick < 30; tick += 1) await Effect.runPromise(stage.run(0.05 as never) as Effect.Effect<void>)
+    expect(attempts).toBeGreaterThan(0)
+    expect(notify).not.toHaveBeenCalled()
+    expect(await readWorldBlock(harness.world, { x: 6, y: 200, z: 7 })).toEqual({ _tag: 'Block', block: blockIdOf('redstone_torch') })
+  } finally {
+    await harness.close()
+  }
+})
+
+it('does not rescan redstone when fluid spreads through air', async () => {
+  const harness = await makeRuntimeHarness()
+  try {
+    await placeBlocks(harness, [
+      [{ x: 6, y: 200, z: 8 }, 'lava'],
+      [{ x: 6, y: 199, z: 8 }, 'stone'],
+    ])
+    const coordinator = await Effect.runPromise(makeWorldCommitCoordinator({
+      world: Schema.decodeUnknownSync(WorldIdSchema)('fluid-air-test'),
+      owners: gameplayOwnerRegistrations(),
+      chunkStores: { forDimension: () => harness.world.worldgenChunkStore },
+    }))
+    const state = await Effect.runPromise(makeGameplayFrameStateForOwner({ coordinator, vitalsOwnerId: GAMEPLAY_VITALS_OWNER_ID }))
+    const notify = vi.fn()
+    const { stage, close } = await registeredFluidStage(harness, coordinator, state, notify)
+    await Effect.runPromise(Ref.set(state.fluidFrontier, [{ key: blockPositionKeyOf(blockPosition(6, 200, 8)), kind: 'lava' }]))
+    for (let tick = 0; tick < 30; tick += 1) await Effect.runPromise(stage.run(0.05 as never) as Effect.Effect<void>)
+    expect(await readWorldBlock(harness.world, { x: 6, y: 200, z: 7 })).toEqual({ _tag: 'Block', block: blockIdOf('lava') })
+    expect(notify).not.toHaveBeenCalled()
+    await close()
+  } finally {
+    await harness.close()
+  }
+})
+
 const placeWallTorch = async (harness: Harness, { x, y, z }: RedstoneBlockPosition, facing: 'north' | 'south' | 'west' | 'east', lit = true) => {
   for (const store of [harness.world.worldgenChunkStore, harness.world.chunkStore]) {
     await Effect.runPromise(store.setBlock(blockPosition(x, y, z), blockIdOf('redstone_wall_torch'), { facing, lit }))
@@ -273,6 +432,32 @@ const pistonCases = pistonFacings.flatMap((facing) => (['normal', 'sticky'] as c
 ]))
 
 describe('redstone container runtime', () => {
+  it('scans resident chunks without copying their snapshots', async () => {
+    const harness = await makeRuntimeHarness()
+    try {
+      const store = harness.dimensionContext.worldgenChunkStore
+      const snapshot = vi.fn(store.snapshot)
+      const dimensionContext = { ...harness.dimensionContext, worldgenChunkStore: { ...store, snapshot } }
+      Effect.runSync(harness.runtime.syncRedstoneSnapshot(dimensionContext))
+      expect(snapshot).not.toHaveBeenCalled()
+    } finally {
+      await harness.close()
+    }
+  })
+
+  it('does not look up block IDs for every cell of an empty resident chunk', async () => {
+    const harness = await makeRuntimeHarness()
+    blockLookup.calls = 0
+    blockLookup.enabled = true
+    try {
+      Effect.runSync(harness.runtime.syncRedstoneSnapshot(harness.dimensionContext))
+      expect(blockLookup.calls).toBeLessThan(1_000)
+    } finally {
+      blockLookup.enabled = false
+      await harness.close()
+    }
+  })
+
   it.each(pistonCases)('piston batch equals sequential writes: $facing $kind retract=$retract length=$length pulled=$pulled', async ({ facing, kind, length, retract, pulled }) => {
     const harness = await makeRuntimeHarness()
     try {
@@ -1236,6 +1421,77 @@ describe('redstone container runtime', () => {
       }
     },
   )
+
+  it('leaves a brewing stand in place when a piston would move it', async () => {
+    const harness = await makeRuntimeHarness()
+    try {
+      const piston = blockPosition(8, 64, 8)
+      const source = blockPosition(8, 64, 7)
+      const destination = blockPosition(8, 64, 6)
+      const bottle = Result.getOrThrow(makeItemStack('water_bottle', 1))
+      const state = Result.getOrThrow(setBrewingBottle(Result.getOrThrow(emptyBrewingState()), 0, bottle))
+      const stands = makeBrewingStands({ stands: [{ dimension: 'overworld', position: source, state }] })
+      const brewingService = Effect.runSync(makeBrewingService(GAMEPLAY_BREWING_OWNER_ID))
+      await Effect.runPromise(harness.world.chunkStore.setBlock(piston, blockIdOf('piston')))
+      await Effect.runPromise(harness.world.chunkStore.setBlock(source, blockIdOf('brewing_stand')))
+      harness.runtime.applyPoweredPistonTransition({
+        dimension: harness.dimension, piston, facing: 'north', kind: 'normal', state: 'retracted', powered: true,
+      })
+      expect(await readWorldBlock(harness.world, source)).toEqual({ _tag: 'Block', block: blockIdOf('brewing_stand') })
+      expect(await readWorldBlock(harness.world, destination)).toEqual({ _tag: 'Block', block: blockIdOf('air') })
+      expect(harness.batches).toHaveLength(0)
+      expect(Effect.runSync(stands.snapshot(brewingService, harness.coordinator)).stands).toEqual([{ dimension: 'overworld', position: source, state }])
+    } finally {
+      await harness.close()
+    }
+  })
+
+  it.each(['furnace', 'smoker', 'blast_furnace'] as const)('does not push %s with a normal piston', async (type) => {
+    const harness = await makeRuntimeHarness()
+    try {
+      const piston = blockPosition(8, 64, 8)
+      const source = blockPosition(8, 64, 7)
+      const destination = blockPosition(8, 64, 6)
+      await Effect.runPromise(harness.world.chunkStore.setBlock(piston, blockIdOf('piston')))
+      await Effect.runPromise(harness.world.chunkStore.setBlock(source, blockIdOf(type)))
+      harness.runtime.applyPoweredPistonTransition({
+        dimension: harness.dimension, piston, facing: 'north', kind: 'normal', state: 'retracted', powered: true,
+      })
+      expect(await readWorldBlock(harness.world, source)).toEqual({ _tag: 'Block', block: blockIdOf(type) })
+      expect(await readWorldBlock(harness.world, destination)).toEqual({ _tag: 'Block', block: blockIdOf('air') })
+      expect(harness.batches).toHaveLength(0)
+    } finally {
+      await harness.close()
+    }
+  })
+
+  it.each(['obsidian', 'nether_portal', 'furnace', 'smoker', 'blast_furnace', 'brewing_stand', 'lever', 'powered_rail'] as const)('does not push or pull %s through the host', async (type) => {
+    const harness = await makeRuntimeHarness()
+    try {
+      const piston = blockPosition(8, 64, 8)
+      const head = blockPosition(8, 64, 7)
+      const target = blockPosition(8, 64, 6)
+      await Effect.runPromise(harness.world.chunkStore.setBlock(piston, blockIdOf('sticky_piston')))
+      await Effect.runPromise(harness.world.chunkStore.setBlock(head, blockIdOf(type)))
+
+      harness.runtime.applyPoweredPistonTransition({
+        dimension: harness.dimension, piston, facing: 'north', kind: 'sticky', state: 'retracted', powered: true,
+      })
+      expect(await readWorldBlock(harness.world, head)).toEqual({ _tag: 'Block', block: blockIdOf(type) })
+      expect(await readWorldBlock(harness.world, target)).toEqual({ _tag: 'Block', block: blockIdOf('air') })
+      expect(harness.batches).toHaveLength(0)
+
+      await Effect.runPromise(harness.world.chunkStore.setBlock(head, blockIdOf('piston_head')))
+      await Effect.runPromise(harness.world.chunkStore.setBlock(target, blockIdOf(type)))
+      harness.runtime.applyPoweredPistonTransition({
+        dimension: harness.dimension, piston, facing: 'north', kind: 'sticky', state: 'extended', powered: false,
+      })
+      expect(await readWorldBlock(harness.world, head)).toEqual({ _tag: 'Block', block: blockIdOf('air') })
+      expect(await readWorldBlock(harness.world, target)).toEqual({ _tag: 'Block', block: blockIdOf(type) })
+    } finally {
+      await harness.close()
+    }
+  })
 
   it('leaves an immovable block and retracted piston unchanged when extension is blocked', async () => {
     const harness = await makeRuntimeHarness()
@@ -2245,6 +2501,7 @@ describe('redstone parts read their block state', () => {
           uiFrameState: yield* makeUiFrameState, simState: yield* makeSimFrameState,
           gameplayState: yield* makeGameplayFrameStateForOwner({ coordinator, vitalsOwnerId: GAMEPLAY_VITALS_OWNER_ID }),
           gameplayCommit,
+          markRedstoneDirty: () => {},
           gameplayBlockStateWorld: makeHostGameplayBlockStateWorld({ coordinator, chunkStores, dimensionIds: {
             overworld: Schema.decodeUnknownSync(DimensionIdSchema)('overworld'), nether: Schema.decodeUnknownSync(DimensionIdSchema)('nether'), end: Schema.decodeUnknownSync(DimensionIdSchema)('end'),
           } }),

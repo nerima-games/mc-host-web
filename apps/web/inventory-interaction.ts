@@ -36,7 +36,7 @@ type InventoryInteractionReadError = ItemStackFailure | OwnerBackedInventorySync
  */
 export type InventoryInteractionInventory = Pick<
   OwnerBackedInventory,
-  'click' | 'snapshot' | 'previewCraft' | 'craft'
+  'click' | 'snapshot' | 'previewCraft'
 >
 
 export type InventoryInteractionState = {
@@ -70,7 +70,7 @@ export type InventoryInteractionController = {
     cellIndex: number,
   ) => Effect.Effect<InventoryInteractionState, InventoryInteractionError>
   readonly preview: () => Effect.Effect<InventoryInteractionState>
-  readonly craftOnce: () => Effect.Effect<InventoryInteractionState, InventoryInteractionError>
+  readonly setCraftingState: (grid: CraftGrid, status?: CraftResult) => InventoryInteractionState
   readonly confirmCraftOnce: () => Effect.Effect<InventoryInteractionState, ItemStackFailure>
   readonly reset: () => InventoryInteractionState
   readonly close: () => Effect.Effect<InventoryInteractionState, InventoryInteractionError>
@@ -368,43 +368,11 @@ export const createInventoryInteraction = (
     })
   })
 
-  const craftOnce = (): Effect.Effect<InventoryInteractionState, InventoryInteractionError> =>
-    Effect.suspend(() => {
-      if (crafting) return Effect.succeed(state())
-
-      crafting = true
-      const grid = current.grid
-      return Effect.ensuring(
-        Effect.flatMap(service.craft(grid, matchContextFor(grid)), (result) => {
-          if (result._tag !== 'Crafted') {
-            current = { ...current, preview: undefined, status: result }
-            return Effect.succeed(state())
-          }
-
-          return Effect.flatMap(Effect.fromResult(craftedGrid(grid)), (nextGrid) => {
-            current = {
-              inventoryCarried: current.inventoryCarried,
-              carried: undefined,
-              grid: nextGrid,
-              preview: undefined,
-              status: result,
-            }
-            options.onCrafted?.()
-
-            return Effect.matchCauseEffect(service.previewCraft(current.grid, matchContextFor(current.grid)), {
-              onFailure: () => Effect.succeed(state()),
-              onSuccess: (match) => {
-                current = { ...current, preview: match }
-                return Effect.succeed(state())
-              },
-            })
-          })
-        }),
-        Effect.sync(() => {
-          crafting = false
-        }),
-      )
-    })
+  const setCraftingState = (grid: CraftGrid, status?: CraftResult): InventoryInteractionState => {
+    if (crafting) return state()
+    current = { ...current, grid, preview: status === undefined ? undefined : current.preview, status }
+    return state()
+  }
 
   const confirmCraftOnce = (): Effect.Effect<InventoryInteractionState, ItemStackFailure> =>
     Effect.suspend(() => {
@@ -460,7 +428,7 @@ export const createInventoryInteraction = (
     interactCraftingCell,
     interactCraftingCellFromInventory,
     preview,
-    craftOnce,
+    setCraftingState,
     confirmCraftOnce,
     reset,
     close,

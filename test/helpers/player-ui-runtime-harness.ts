@@ -136,6 +136,10 @@ export class FakeElement {
     this.listeners.set(type, listeners)
   }
 
+  removeEventListener(type: string, listener: EventListenerOrEventListenerObject): void {
+    this.listeners.set(type, (this.listeners.get(type) ?? []).filter((entry) => entry !== listener))
+  }
+
   append(child: FakeElement): void {
     child.parentElement = this
     this.children.push(child)
@@ -281,7 +285,6 @@ export const createPlayerUiRuntimeHarness = (
       slots: state.storage.inventory.slots.map((stack) => stack ?? undefined),
     })),
     previewCraft: () => Effect.succeed({ _tag: 'NoMatch' }),
-    craft: () => Effect.succeed({ _tag: 'NoMatch' }),
   }
   const context: HarnessContext = {
     deferToFrameBoundary: (work) => work(),
@@ -412,6 +415,7 @@ export const createPlayerUiRuntimeHarness = (
     getTotalExperience: () => 0,
     getExperienceLevel: () => 0,
     getEnchantmentSeed: () => 0,
+    getEnchantingTable: () => ({ at: { x: 0, y: 64, z: 0 }, bookshelfCount: 15 }),
     getAnvilName: () => '',
     getAnvilStatus: () => '',
     getEnchantingStatus: () => '',

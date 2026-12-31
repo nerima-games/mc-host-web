@@ -201,6 +201,7 @@ export const runTickPostFrameGameplay = (
     useEndFeature,
     renderBrewingUi,
     brewingService,
+    brewingStands,
     time,
     weather,
     redstoneContainerRuntime,
@@ -459,7 +460,7 @@ export const runTickPostFrameGameplay = (
             },
           )
           document.body.setAttribute('data-bucket-result', result._tag)
-          usedSpecialItem = true
+          usedSpecialItem = result._tag !== 'WrongTarget'
           if (result._tag === 'Collected' || result._tag === 'Placed') {
             markSessionDirty()
             renderPlayerUi()
@@ -552,9 +553,22 @@ export const runTickPostFrameGameplay = (
     if (usedEndFeature || usedMultiplayerLever) {
       renderPlayerUi()
     } else if (opensBrewing) {
-      // A multiplayer open command names this stand, so record it first.
-      if (brewingTarget !== undefined) state.activeBrewingStandAt.set({ ...brewingTarget.position })
-      setBrewingOpen(true)
+      let canOpen = true
+      if (multiplayer === undefined && brewingTarget !== undefined) {
+        const pending = [...pendingItemUses.values()].some((use) => use.kind === 'brewing' && use.action !== 'drink')
+        if (pending) canOpen = false
+        else {
+          const bound = yield* Effect.result(brewingStands.bind(currentChunkContext().dimension, brewingTarget.position, brewingService, targeting.coordinator))
+          canOpen = Result.isSuccess(bound)
+          if (canOpen) markSessionDirty()
+          if (Result.isFailure(bound)) console.warn('Unable to open brewing stand', bound.failure)
+        }
+      }
+      if (canOpen) {
+        // A multiplayer open command names this stand, so record it first.
+        if (brewingTarget !== undefined) state.activeBrewingStandAt.set({ ...brewingTarget.position })
+        setBrewingOpen(true)
+      }
     } else if (routeResult !== undefined && '_tag' in routeResult) {
       useSpent = false
       console.warn('Unable to route use to an unavailable block', routeResult)
@@ -569,7 +583,7 @@ export const runTickPostFrameGameplay = (
     } else if (route?.kind === 'anvil') {
       setInventoryOpen(true, 'anvil')
     } else if (route?.kind === 'enchantingTable') {
-      setInventoryOpen(true, 'enchanting')
+      setInventoryOpen(true, 'enchanting', route.at)
     } else if (route?.kind === 'bed') {
       const bedPosition = blockPosition(
         Math.floor(route.at.x),
@@ -928,6 +942,9 @@ export const runTickPostFrameGameplay = (
     pendingItemUses.set(requestId, { kind: 'eat', slotIndex: eatingSlot })
   }
   if (multiplayer === undefined) {
+    const advancedStands = brewingStands.advance(deltaSecs)
+    if (advancedStands === 'discrete') markSessionDirty()
+    else if (advancedStands === 'continuous') markSessionDirty('continuous')
     const pearlOutcomes = yield* Ref.getAndSet(gameplayState.enderPearlOutcomes, [])
     if (pearlOutcomes.length > 0) markSessionDirty()
   }
@@ -1049,6 +1066,7 @@ export const runTickPostFrameGameplay = (
         block: transition.lit ? Option.getOrThrow(blockIdOf('redstone_lamp_lit')) : Option.getOrThrow(blockIdOf('redstone_lamp')),
       }])
       const confirmedRead = Effect.runSync(context.chunkStore.getBlock(lampPosition))
+      if (input.simulationTick !== undefined) services.recordT1Redstone?.({ tick: input.simulationTick, dimension: transition.dimension, position: transition.position, lit: transition.lit })
       const transitionKey = leverKeyOf({ dimension: transition.dimension as Dimension, position: transition.position })
       logRedstoneTransition(transitionKey, transition.lit, confirmedRead._tag === 'Block' ? confirmedRead.block : null)
       markSessionDirty()
@@ -1131,6 +1149,8 @@ export const runTickPostFrameGameplay = (
       currentChunkContext(),
       postFramePose.feetPosition.x,
       postFramePose.feetPosition.z,
+      undefined,
+      1,
     )
   }
   const portalDwell = yield* Ref.get(gameplayState.portalDwell)
@@ -1340,6 +1360,17 @@ export const runTickPostFrameGameplay = (
 
   // gameplayStages omits brewing-advance; this is its sole local clock owner (I4).
   if (multiplayer === undefined) {
+    const queued = new Set((yield* Ref.get(gameplayState.pendingItemUses)).map((request) => request.requestId))
+    for (const [requestId, use] of pendingItemUses) {
+      if (use.kind === 'brewing' && use.action !== 'drink' && !queued.has(requestId)) pendingItemUses.delete(requestId)
+    }
+    const pendingBrewing = [...pendingItemUses.values()].some((use) => use.kind === 'brewing' && use.action !== 'drink')
+    const drained = yield* Effect.result(brewingStands.drainBroken(targeting.coordinator, yield* Ref.get(gameplayState.tickCount), pendingBrewing))
+    if (Result.isFailure(drained)) console.warn('Unable to settle broken brewing stand', drained.failure)
+    if (Result.isSuccess(drained) && drained.success) {
+      if (!pendingBrewing) setBrewingOpen(false)
+      markSessionDirty()
+    }
     const before = yield* brewingService.snapshot.pipe(
       Effect.provideService(WorldCommitCoordinator, targeting.coordinator),
     )

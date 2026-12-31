@@ -3,6 +3,7 @@ import { type MutableState } from './mutable-state'
 import { encodeAutopilotObservation } from './autopilot-observation-wire'
 import { FIXED_TICK_SECS } from './tick/fixed-step-frame'
 import { beginPressurePlateObservation } from './pressure-plate-observation'
+import { experienceOrbs } from './experience-orbs'
 import { enchantedItemOf, withSlotEnchantments } from './enchanted-item-state'
 import { containerMetadataKey, equipmentMetadataKey } from './item-metadata-store'
 /**
@@ -100,6 +101,10 @@ import {
   ReplicatedPlayerPoseSchema,
   FoodSaturation,
   HungerPoints,
+  PROJECTILE_REPLICATED_OWNER_ID,
+  ProjectileServiceSnapshotSchema,
+  TNT_REPLICATED_OWNER_ID,
+  TntServiceSnapshotSchema,
 } from '@nerima-games/mc-sim'
 import {
   BLAZE_KIND,
@@ -367,6 +372,7 @@ type QaSurfaceDeps = {
     readonly updatePlayerStorage: UpdatePlayerStorage
     readonly worldRenderer: WorldRenderer
     readonly gameplayState: GameplayFrameState
+    readonly shieldSnapshot: () => { readonly raised: boolean; readonly useHeld: boolean }
     readonly simState: SimFrameState
     readonly playerApi: OwnerBackedWorld['player']
     readonly currentChunkStore: ChunkStoreApi
@@ -483,6 +489,7 @@ type QaSurfaceDeps = {
   }
   readonly persistence: {
     readonly requestFlush: () => Promise<void>
+    readonly t1History?: () => unknown
   }
   readonly audio: {
     readonly audio: AudioRuntime
@@ -599,6 +606,20 @@ export const makeQaNamespaces = (namespaces: ReadonlyArray<
   observe,
   command,
 }))
+
+export const makeQaPersistenceNamespace = (
+  getT1History: () => (() => unknown) | undefined,
+  requestFlush: () => Promise<void>,
+): ModuleQaNamespace => ({
+  name: Schema.decodeUnknownSync(QaNamespaceNameSchema)('persistence'),
+  get observe() {
+    const t1History = getT1History()
+    return t1History === undefined
+      ? {}
+      : { t1History: makeQaOperation('t1History', Schema.Null, () => t1History() ?? null) }
+  },
+  command: { flush: makeQaOperation('flush', Schema.Null, () => requestFlush()) },
+})
 
 export const makeQaRenderCommands = (render: QaSurfaceDeps['render']): {
   readonly snapshotLighting: () => RenderLightingSnapshot & { readonly weatherBrightness: number }
@@ -773,8 +794,8 @@ const enchantedItemsBySlot = (
   return Object.fromEntries(items.flatMap(([key, item]) => item === undefined ? [] : [[key, item]]))
 }
 
-/** `shield` hands one over, `clear` removes the zombies, and the others put a zombie on that side of the player. */
-const ShieldSceneSchema = Schema.Literals(['shield', 'clear', 'front', 'behind', 'axe'])
+/** `shield` hands one over, `equip-shield` equips one, `clear` removes zombies, and the others spawn an attacker. */
+const ShieldSceneSchema = Schema.Literals(['shield', 'equip-shield', 'clear', 'front', 'behind', 'axe'])
 type ShieldScene = typeof ShieldSceneSchema.Type
 
 export const makeQaSurface = (
@@ -832,6 +853,17 @@ export const makeQaSurface = (
   })
   const seedShieldScene = (scene: ShieldScene): Effect.Effect<unknown, unknown> => {
     switch (scene) {
+      case 'equip-shield':
+        return Effect.gen(function* () {
+          yield* world.inventory.reset
+          yield* world.inventory.add('shield', 1)
+          const result = yield* world.inventory.equipFromInventory(0, 'offhand')
+          if (result._tag !== 'Equipped') throw new Error(`failed to equip shield: ${result._tag}`)
+          inventoryInteraction.reset()
+          markSessionDirty()
+          renderPlayerUi()
+          return gameplaySnapshot()
+        })
       case 'shield':
         return Effect.gen(function* () {
           yield* world.inventory.reset
@@ -866,7 +898,8 @@ export const makeQaSurface = (
       lifecycle.atFrameBoundaryEffect(Effect.suspend(() => body(value))).pipe(Effect.map(jsonValue)),
   })
   // Composition validates registrations without invoking handlers; acquire session state only on success.
-  const moduleNamespaces = makeQaNamespaces([
+  const moduleNamespaces = [
+    ...makeQaNamespaces([
     {
       namespace: 'render',
       observe: { snapshotLighting: frameOperation('snapshotLighting', Schema.Null, () => renderCommands.snapshotLighting()) },
@@ -875,9 +908,15 @@ export const makeQaSurface = (
     {
       namespace: 'gameplay',
       observe: {
-        snapshot: frameEffectOperation('snapshot', Schema.NullOr(Schema.Literal('look')), (view) => view === null ? Effect.sync(gameplaySnapshot) : Effect.gen(function* () {
-          const movement = lifecycle.getAppliedMovement()
-          return { pose: yield* playerApi.pose, processedFrames: lifecycle.getProcessedFrames(), appliedMovementX: movement.x, appliedMovementY: movement.y }
+        snapshot: frameEffectOperation('snapshot', Schema.NullOr(Schema.Literal('look')), (view) => Effect.gen(function* () {
+          if (view === 'look') {
+            const movement = lifecycle.getAppliedMovement()
+            return { pose: yield* playerApi.pose, processedFrames: lifecycle.getProcessedFrames(), appliedMovementX: movement.x, appliedMovementY: movement.y }
+          }
+          const ownerProjectiles = yield* commit.coordinator.snapshot(PROJECTILE_REPLICATED_OWNER_ID, ProjectileServiceSnapshotSchema)
+          const ownerTnt = yield* commit.coordinator.snapshot(TNT_REPLICATED_OWNER_ID, TntServiceSnapshotSchema)
+          const orbs = yield* experienceOrbs(commit.coordinator)
+          return { ...gameplaySnapshot(), ownerProjectiles: ownerProjectiles.state.projectiles, ownerTnt: ownerTnt.state.tnts, experienceOrbs: orbs, vehicles: vehicleList() }
         })),
         autopilotObservation: frameEffectOperation('autopilotObservation', Schema.Null, () => Effect.gen(function* () {
           const dimension = yield* playerApi.dimension
@@ -1358,7 +1397,7 @@ export const makeQaSurface = (
           return gameplaySnapshot()
         }),
         seedBrewingEncounter: frameOperation('seedBrewingEncounter', Schema.Null, () => seedBrewingEncounter()),
-        seedItemUpgradeEncounter: frameOperation('seedItemUpgradeEncounter', Schema.Null, () => seedItemUpgradeEncounter()),
+        seedItemUpgradeEncounter: frameEffectOperation('seedItemUpgradeEncounter', Schema.Null, () => seedItemUpgradeEncounter()),
         switchItemUpgradeStationToAnvil: frameOperation('switchItemUpgradeStationToAnvil', Schema.Null, () => switchItemUpgradeStationToAnvil()),
         seedEndEyeCrafting: frameOperation('seedEndEyeCrafting', Schema.Null, () => seedEndEyeCrafting()),
         forceNextEyeOfEnderDrop: frameOperation('forceNextEyeOfEnderDrop', Schema.Null, () => {
@@ -1405,11 +1444,6 @@ export const makeQaSurface = (
       },
     },
     {
-      namespace: 'persistence',
-      observe: {},
-      command: { flush: makeQaOperation('flush', Schema.Null, () => requestFlush()) },
-    },
-    {
       namespace: 'ui',
       observe: { visibleText: frameOperation('visibleText', Schema.Null, () => deps.ui.visibleText()) },
       command: {},
@@ -1433,7 +1467,9 @@ export const makeQaSurface = (
       observe: {},
       command: { stop: makeQaOperation('stop', Schema.Null, () => getStopBrowserPreview()?.()) },
     },
-  ])
+    ]),
+    makeQaPersistenceNamespace(() => deps.persistence.t1History, () => requestFlush()),
+  ]
   const bridge = composeQaBridge(deps.makeQaBridge, moduleNamespaces)
   if (Result.isFailure(bridge)) return Result.fail(bridge.failure)
 
@@ -1607,6 +1643,7 @@ export const makeQaSurface = (
     const activePortalFrameReading = activePortalFramePosition === undefined
       ? undefined
       : Effect.runSync(currentChunkStore.getBlock(activePortalFramePosition))
+    const shield = deps.gameplay.shieldSnapshot()
     return {
       mode: sessionMetadata.mode,
       difficulty: difficulty(),
@@ -1630,6 +1667,8 @@ export const makeQaSurface = (
       weather: Effect.runSync(weather.snapshot),
       vitals,
       dead: vitals.healthPoints <= 0,
+      shieldRaised: shield.raised,
+      shieldUseHeld: shield.useHeld,
       inventory: {
         slots: inventory.slots.map((slot) => slot ?? null),
         durability: storage.inventoryDurability,
@@ -2632,7 +2671,7 @@ export const makeQaSurface = (
     return gameplaySnapshot()
   }
 
-  const seedItemUpgradeEncounter = () => {
+  const seedItemUpgradeEncounter = () => Effect.gen(function* () {
     respawnAtInitialSpawn()
     Effect.runSync(restorePlayer(QA_IGNITION_POSE, 'overworld'))
     alignActiveDimension('overworld')
@@ -2657,14 +2696,14 @@ export const makeQaSurface = (
     Effect.runSync(world.inventory.reset)
     Effect.runSync(world.inventory.add('diamond_pickaxe', 1))
     Effect.runSync(world.inventory.add('lapis_lazuli', 3))
-    Effect.runSync(world.inventory.add('iron_ingot', 1))
+    yield* world.inventory.add('diamond', 1)
     const storage = Effect.runSync(world.inventory.storageSnapshot)
     const durability = [...storage.inventoryDurability]
     const pickaxeDurability = durability[0]
     if (pickaxeDurability === null || pickaxeDurability === undefined) {
       throw new Error('seeded diamond pickaxe has no durability')
     }
-    durability[0] = { current: Math.floor(pickaxeDurability.max / 2), max: pickaxeDurability.max }
+    durability[0] = { current: pickaxeDurability.max - Math.floor(pickaxeDurability.max / 4), max: pickaxeDurability.max }
     Effect.runSync(world.inventory.restoreStorage({ ...storage, inventoryDurability: durability }))
     for (const key of [...customNames.keys()]) {
       if (/^\d+$/.test(key)) deleteItemMetadata(key)
@@ -2682,7 +2721,7 @@ export const makeQaSurface = (
     markSessionDirty()
     renderPlayerUi()
     return gameplaySnapshot()
-  }
+  })
 
   const switchItemUpgradeStationToAnvil = () => {
     Effect.runSync(restorePlayer(QA_IGNITION_POSE, 'overworld'))

@@ -43,6 +43,9 @@ jobs:
           public-api-baseline: .github/conformance/public-api-baseline.json
           type-safety-baseline: .github/conformance/type-safety-baseline.json
 
+      - name: Check formal models
+        run: nix develop .#formal --command node scripts/formal/check.mjs
+
   ci:
     outputs:
       status_checks: ${{ steps.suite-count.outputs.status_checks }}

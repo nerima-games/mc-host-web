@@ -375,12 +375,6 @@
     "count": 1,
     "file": "apps/web/platform-adapters.ts",
     "ruleId": "no-effect-run-outside-entrypoints",
-    "text": "Effect.runSync(Scope.make())"
-  },
-  {
-    "count": 1,
-    "file": "apps/web/platform-adapters.ts",
-    "ruleId": "no-effect-run-outside-entrypoints",
     "text": "Effect.runSync(audioBackend.playTone({ ...request, loop: false }))"
   },
   {
@@ -414,7 +408,7 @@
     "text": "Effect.runSync(Effect.result(context.addInventoryItem(output.item, output.count)))"
   },
   {
-    "count": 3,
+    "count": 2,
     "file": "apps/web/player-ui-runtime.ts",
     "ruleId": "no-effect-run-outside-entrypoints",
     "text": "Effect.runSync(context.getInventorySnapshot())"
@@ -432,7 +426,7 @@
     "text": "Effect.runSync(context.inventoryService.snapshot)"
   },
   {
-    "count": 6,
+    "count": 5,
     "file": "apps/web/player-ui-runtime.ts",
     "ruleId": "no-effect-run-outside-entrypoints",
     "text": "Effect.runSync(context.inventoryStorageSnapshot)"
@@ -465,18 +459,6 @@
     "count": 1,
     "file": "apps/web/player-ui-runtime.ts",
     "ruleId": "no-effect-run-outside-entrypoints",
-    "text": "Effect.runSync(Effect.result(context.worldInventory.removeAt(index, item, removed)))"
-  },
-  {
-    "count": 1,
-    "file": "apps/web/player-ui-runtime.ts",
-    "ruleId": "no-effect-run-outside-entrypoints",
-    "text": "Effect.runSync(Effect.result(context.worldInventory.restoreStorage(anvilResult.storage)))"
-  },
-  {
-    "count": 1,
-    "file": "apps/web/player-ui-runtime.ts",
-    "ruleId": "no-effect-run-outside-entrypoints",
     "text": "Effect.runSync(context.worldInventory.unequipToInventory(slot, inventorySlot))"
   },
   {
@@ -501,12 +483,6 @@
     "count": 1,
     "file": "apps/web/player-ui-runtime.ts",
     "ruleId": "no-effect-run-outside-entrypoints",
-    "text": "Effect.runSync(Effect.result(inventoryInteraction.clickInventoryItem(sourceSlot, 'left')))"
-  },
-  {
-    "count": 1,
-    "file": "apps/web/player-ui-runtime.ts",
-    "ruleId": "no-effect-run-outside-entrypoints",
     "text": "Effect.runSync(Effect.result(inventoryInteraction.clickInventoryItem(target.index, button)))"
   },
   {
@@ -514,18 +490,6 @@
     "file": "apps/web/player-ui-runtime.ts",
     "ruleId": "no-effect-run-outside-entrypoints",
     "text": "Effect.runSync(Effect.result(inventoryInteraction.close()))"
-  },
-  {
-    "count": 1,
-    "file": "apps/web/player-ui-runtime.ts",
-    "ruleId": "no-effect-run-outside-entrypoints",
-    "text": "Effect.runSync(Effect.result(inventoryInteraction.craftOnce()))"
-  },
-  {
-    "count": 1,
-    "file": "apps/web/player-ui-runtime.ts",
-    "ruleId": "no-effect-run-outside-entrypoints",
-    "text": "Effect.runSync(Effect.result(inventoryInteraction.interactCraftingCellFromInventory(action.target.index)))"
   },
   {
     "count": 2,
@@ -540,7 +504,7 @@
     "text": "Effect.runSync(Effect.result(inventoryInteraction.pickupInventoryItem(selection.source)))"
   },
   {
-    "count": 2,
+    "count": 1,
     "file": "apps/web/player-ui-runtime.ts",
     "ruleId": "no-effect-run-outside-entrypoints",
     "text": "Effect.runSync(inventoryInteraction.preview())"
@@ -1407,12 +1371,6 @@
     "count": 1,
     "file": "apps/web/qa-surface.ts",
     "ruleId": "no-effect-run-outside-entrypoints",
-    "text": "Effect.runSync(world.inventory.add('iron_ingot', 1))"
-  },
-  {
-    "count": 1,
-    "file": "apps/web/qa-surface.ts",
-    "ruleId": "no-effect-run-outside-entrypoints",
     "text": "Effect.runSync(world.inventory.add('iron_sword', 1))"
   },
   {
@@ -2212,12 +2170,6 @@
     "file": "apps/web/tick/post-frame.ts",
     "ruleId": "no-effect-run-outside-entrypoints",
     "text": "Effect.runSync(spawnDroppedItems(entityManager, [{ item: result.death.drop.item, count: result.death.drop.count, at: result.death.drop.position, }]))"
-  },
-  {
-    "count": 1,
-    "file": "apps/web/tick/post-frame.ts",
-    "ruleId": "no-effect-run-outside-entrypoints",
-    "text": "Effect.runSync(spawnDroppedItems(entityManager, contents))"
   },
   {
     "count": 1,

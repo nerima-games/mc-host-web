@@ -87,6 +87,14 @@ export const adoptUnloadJournal = (
 ): Effect.Effect<void, SessionPersistenceError, StoragePort> => Effect.gen(function* () {
   const raw = yield* Effect.try({ try: () => storage().getItem(PREFIX + sessionId), catch: storageFailure })
   if (raw === null) return
+  const removeIfUnchanged = (): Effect.Effect<void, StorageError> => Effect.try({
+    try: () => {
+      if (!worldLockHeld()) return
+      const local = storage()
+      if (local.getItem(PREFIX + sessionId) === raw) local.removeItem(PREFIX + sessionId)
+    },
+    catch: storageFailure,
+  })
   let parsed: unknown
   try { parsed = JSON.parse(raw) } catch { parsed = undefined }
   if (typeof parsed === 'object' && parsed !== null && 'version' in parsed
@@ -98,7 +106,7 @@ export const adoptUnloadJournal = (
   const checked = Schema.decodeUnknownResult(JournalSchema)(parsed)
   if (Result.isFailure(checked)) {
     console.warn('[mc-compose] invalid unload journal')
-    if (worldLockHeld() && !removeUnloadJournal(storage, sessionId)) return yield* Effect.fail(storageFailure('could not remove invalid journal'))
+    yield* removeIfUnchanged()
     return
   }
   const journal = checked.success
@@ -106,7 +114,7 @@ export const adoptUnloadJournal = (
   if (Result.isFailure(decoded)) {
     if (decoded.failure instanceof SessionIncompatibleError) return yield* Effect.fail(decoded.failure)
     console.warn('[mc-compose] unreadable unload journal', decoded.failure)
-    if (worldLockHeld() && !removeUnloadJournal(storage, sessionId)) return yield* Effect.fail(storageFailure('could not remove invalid journal'))
+    yield* removeIfUnchanged()
     return
   }
   const outcome = yield* adoptSessionChanges(decoded.success, journal.follows)
@@ -117,5 +125,5 @@ export const adoptUnloadJournal = (
     )
     if (Option.isNone(record)) yield* createWorldRecord({ sessionId, metadata: decoded.success.metadata, now: Date.now() })
   }
-  if (worldLockHeld() && !removeUnloadJournal(storage, sessionId)) return yield* Effect.fail(storageFailure('could not remove adopted journal'))
+  yield* removeIfUnchanged()
 })

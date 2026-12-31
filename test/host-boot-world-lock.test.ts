@@ -1,9 +1,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { startHost } from '../apps/web/entrypoints/host-boot'
+import { startHost } from '../apps/web/session-shell'
 import type { HostStartup } from '../apps/web/entrypoints/host-startup-errors'
 import type { HostStorage } from '../apps/web/host-storage'
 import { makeWorldLocks } from './helpers/world-locks'
+
+vi.mock('../apps/web/title-menu', () => ({
+  bootTitleMenu: async () => ({ changeLanguage: () => {}, dispose: async () => {} }),
+}))
 
 const startup = {
   check: async () => ({ kind: 'memory' }) as unknown as HostStorage,
@@ -14,10 +18,14 @@ const startup = {
 /** Opens a world address in a new tab of the browser that owns `locks`. */
 const openTab = (locks: ReturnType<typeof makeWorldLocks>['locks'], search = '?session=a') => {
   const replace = vi.fn()
-  vi.stubGlobal('window', { location: { search, replace }, navigator: { locks } })
-  const boot = vi.fn<Parameters<typeof startHost>[1]>(async () => {})
+  vi.stubGlobal('__APP_VERSION__', 'test')
+  vi.stubGlobal('document', { body: { setAttribute: () => {} } })
+  vi.stubGlobal('window', { location: { search, href: `https://example.test/${search}` }, history: { replaceState: replace }, navigator: { locks }, addEventListener: () => {} })
+  const boot = vi.fn<Parameters<typeof startHost>[1]>(async (_route, _storage, release) => ({
+    quiesce: async () => {}, close: async () => release(), quit: () => {},
+  }))
   const fail = vi.fn()
-  startHost(startup, boot, fail, undefined, () => {})
+  startHost(startup, boot, { onCancel: () => {}, suspend: () => {}, dispose: () => {} }, fail, undefined, () => {})
   return { boot, fail, replace }
 }
 
@@ -37,7 +45,7 @@ describe('starting a session whose world another tab has open', () => {
     const second = openTab(locks)
     await vi.waitFor(() => expect(AbortSignal.timeout).toHaveBeenCalledOnce())
     wait.abort(new DOMException('waited too long', 'TimeoutError'))
-    await vi.waitFor(() => expect(second.replace).toHaveBeenCalledWith('./?loadError=world-in-use'))
+    await vi.waitFor(() => expect(second.replace).toHaveBeenCalledWith(null, '', './?loadError=world-in-use'))
     expect(second.boot).not.toHaveBeenCalled()
     expect(second.fail).not.toHaveBeenCalled()
 

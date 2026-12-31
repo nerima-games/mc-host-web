@@ -144,6 +144,8 @@ containerEntry('shulker', 'shulker_box'),
     await lockOnCanvas(page)
     await useTargetedBlock(page)
     await expect(page.locator('[data-screen="S21"]')).toBeVisible()
+    await page.locator('[data-screen="S21"] [data-region="hotbar"] [data-slot-index="0"]').click({ modifiers: ['Shift'] })
+    await page.locator('[data-screen="S21"] [data-region="hotbar"] [data-slot-index="1"]').click({ modifiers: ['Shift'] })
     await freezeScreen(page)
   },
 }, {
@@ -161,6 +163,8 @@ containerEntry('shulker', 'shulker_box'),
     await lockOnCanvas(page)
     await useTargetedBlock(page)
     await expect(page.locator('[data-screen="S22"]')).toBeVisible()
+    await page.locator('[data-screen="S22"] [data-region="hotbar"] [data-slot-index="0"]').click({ modifiers: ['Shift'] })
+    await page.locator('[data-screen="S22"] [data-region="hotbar"] [data-slot-index="2"]').click({ modifiers: ['Shift'] })
     await freezeScreen(page)
   },
 },
