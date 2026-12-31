@@ -300,6 +300,10 @@ export const runTickPostFrameGameplay = (
     const specialInventory = Effect.runSync(world.inventory.snapshot)
     const heldSlotIndex = hostHeldSlotIndex(h5aState.selectedHotbarIndex.get())
     const specialSelected = heldSlotIndex === undefined ? undefined : specialInventory.slots[heldSlotIndex]
+    const specialItemYieldsToBlock = !sneakHeld
+      && specialSelected !== undefined
+      && (specialSelected.item === 'ender_pearl' || isBucketItem(specialSelected.item))
+      && (yield* targetsInteractiveBlock(currentChunkStore, targeting, postFramePose, blockReach, multiplayer === undefined))
     let currentFishingSession: FishingSession | undefined
     // A line already out still reels in; only a new cast gives way to a workstation.
     const rodYieldsToBlock = fishingHeld?.item === 'fishing_rod'
@@ -402,7 +406,7 @@ export const runTickPostFrameGameplay = (
     if (!usedSpecialItem && multiplayer === undefined && heldSlotIndex !== undefined) {
       usedSpecialItem = yield* context.services.heldItemUse.useOnAnimal(heldSlotIndex)
     }
-    if (!usedSpecialItem && specialSelected?.item === 'ender_pearl') {
+    if (!usedSpecialItem && !specialItemYieldsToBlock && specialSelected?.item === 'ender_pearl') {
       dismountVehicle()
       if (multiplayer !== undefined) {
         const throwPearl = (): void => sendEntityCommand({ _tag: 'EnderPearlCommand' })
@@ -432,7 +436,7 @@ export const runTickPostFrameGameplay = (
       }
       usedSpecialItem = true
     }
-    if (!usedSpecialItem && specialSelected !== undefined && isBucketItem(specialSelected.item)) {
+    if (!usedSpecialItem && !specialItemYieldsToBlock && specialSelected !== undefined && isBucketItem(specialSelected.item)) {
       if (multiplayer !== undefined && h5aState.multiplayerHandshakeComplete.get()) {
         sendEntityCommand({ _tag: 'BucketUseCommand' })
         usedSpecialItem = true
