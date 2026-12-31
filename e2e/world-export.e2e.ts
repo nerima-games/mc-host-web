@@ -30,7 +30,10 @@ const failSaveByMoving = async (page: Page): Promise<void> => {
 // docs/ux 20 S14 and docs/ux 10 S03: when the browser refuses saves, the save
 // indicator still offers the world as one .zip file, written from memory. The
 // notice describes that export only until the save state changes.
-test('a failed save lets the player export the world as a zip, and the notice clears on the next save state change', async ({ page }) => {
+test('a failed save lets the player export the world as a zip, and the notice clears on the next save state change', async ({ page }, testInfo) => {
+  page.on('console', (message) => {
+    if (message.text().startsWith('[save-retry]')) console.info(message.text())
+  })
   const fixture = await openFixture(page, 'F03')
   await lockPointer(page)
   await refuseSaves(page)
@@ -58,8 +61,37 @@ test('a failed save lets the player export the world as a zip, and the notice cl
 
   // Saves recover: the export notice must go with the failure it belonged to.
   await allowSaves(page)
-  await indicator.getByRole('button', { name: 'もう一度保存' }).click()
-  await expect(indicator).toHaveAttribute('data-screen-state', 'recovered')
+  await page.evaluate(() => {
+    const events: Array<{ readonly at: number; readonly event: string }> = []
+    Reflect.set(window, '__saveRetryEvents', events)
+    const record = (event: string): void => {
+      const entry = { at: performance.now(), event }
+      events.push(entry)
+      console.info('[save-retry]', JSON.stringify(entry))
+    }
+    const transaction = IDBDatabase.prototype.transaction
+    Reflect.set(IDBDatabase.prototype, 'transaction', function (this: IDBDatabase, ...args: Parameters<IDBDatabase['transaction']>) {
+      const result = Reflect.apply(transaction, this, args) as IDBTransaction
+      record(`transaction ${result.mode} started`)
+      result.addEventListener('complete', () => record('transaction complete'))
+      result.addEventListener('abort', () => record(`transaction aborted: ${result.error?.name ?? 'unknown'}`))
+      result.addEventListener('error', () => record(`transaction error: ${result.error?.name ?? 'unknown'}`))
+      return result
+    })
+    document.addEventListener('click', (event) => {
+      const target = event.target
+      if (target instanceof Element && target.closest('button')?.textContent?.includes('もう一度保存') === true) record('retry clicked')
+    }, true)
+    const element = document.querySelector('[data-mx-ui="save-indicator"]')
+    if (element !== null) new MutationObserver(() => record(`indicator ${element.getAttribute('data-screen-state') ?? 'missing'}`)).observe(element, { attributes: true, attributeFilter: ['data-screen-state'] })
+  })
+  try {
+    await indicator.getByRole('button', { name: 'もう一度保存' }).click()
+    await expect(indicator).toHaveAttribute('data-screen-state', 'recovered')
+  } finally {
+    const events: unknown = await page.evaluate(() => Reflect.get(window, '__saveRetryEvents'))
+    await testInfo.attach('save-retry-events', { contentType: 'application/json', body: JSON.stringify(events) })
+  }
   await expect(notice).toBeHidden()
 
   // A new failure starts without the old export notice.
