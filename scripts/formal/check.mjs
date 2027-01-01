@@ -22,6 +22,7 @@ const broken = {
   'JournalAdoptionLateIndex.cfg': 'NoResurrection',
   'JournalAdoptionLateWrite.cfg': 'NoResurrection',
   'BrewingPendingBroken.cfg': 'NoSendAfterCancel',
+  'BrewingPendingBrokenDrop.cfg': 'FirstHeldSent',
 }
 const configs = [...correct, ...Object.keys(broken)].sort()
 const actualConfigs = readdirSync(formal).filter((name) => name.endsWith('.cfg')).sort()
