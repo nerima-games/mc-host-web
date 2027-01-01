@@ -1,12 +1,15 @@
 import { StoragePort } from '@nerima-games/mc-save'
 import { BlockId, ChunkAxis, blockTypeOfId, chunkCoord } from '@nerima-games/mc-kernel'
 import { NoiseSeed, blockIndex } from '@nerima-games/mc-worldgen'
+import { emptyInventorySnapshot, inventoryViewModel } from '@nerima-games/mx-ui'
 import { Effect, Option, Result } from 'effect'
 import { describe, expect, it } from 'vitest'
 
 import { loadSession, saveSession, sessionHeadKey } from '../apps/web/session-persistence'
 import { makeSessionTerrainSources } from '../apps/web/session-restoration'
 import { DEFAULT_PLAYER_SETTINGS, loadPlayerSettings } from '../apps/web/settings'
+import { withLegacyEnchantedItems } from '../apps/web/legacy-enchanted-items'
+import { enchantmentsOf } from '../apps/web/enchanted-item-state'
 import { buildFixtureFiles, type FixtureFile, type FixtureId } from './fixtures/build'
 import {
   CATALOG_SESSION_ID,
@@ -26,6 +29,24 @@ const storageOf = (records: ReadonlyArray<CatalogRecord>) =>
   memoryStorage(new Map(records.map((record) => [record.key, record.envelope])))
 
 describe('catalog save', () => {
+  it('restores the enchantment on a catalog sword into its stack', () => {
+    const { state } = read('F01', { slots: [{ item: 'iron_sword', enchantments: { sharpness: 5 } }] })
+    const restored = withLegacyEnchantedItems(state)
+    const sword = restored.storage.inventory.slots[0]
+    expect(sword?.item).toBe('iron_sword')
+    expect(sword === undefined ? [] : enchantmentsOf(sword)).toMatchObject([{ id: 'sharpness', level: 5 }])
+  })
+
+  it('projects a restored catalog sword enchantment into the inventory tooltip model', () => {
+    const { state } = read('F01', { slots: [{ item: 'iron_sword', enchantments: { sharpness: 5 } }] })
+    const restored = withLegacyEnchantedItems(state)
+    const model = inventoryViewModel({ ...emptyInventorySnapshot, inventory: restored.storage.inventory })
+    const hotbar = model.regions.find((region) => region.id === 'hotbar')
+    expect(hotbar?.kind).toBe('slots')
+    if (hotbar?.kind !== 'slots') throw new Error('missing hotbar')
+    expect(hotbar.slots[0]?.enchantments).toMatchObject([{ id: 'sharpness', level: 5 }])
+  })
+
   it('keeps every value a scene passes', () => {
     const feetPosition = { x: 3.5, y: 80, z: 4.5 }
     const records = catalogRecords(fixture('F01'), {
