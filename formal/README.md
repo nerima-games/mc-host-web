@@ -111,3 +111,13 @@ The command also runs the graph conversion tests and regenerates the labeled
 result with `formal/journal-adoption-lifecycle.graph.json` and fails if they
 differ. The graph retains initial states and explicitly emitted labeled edges;
 implicit stuttering steps are not added.
+
+## Brewing pending operation model
+
+`formal/BrewingPending.tla` models one open request with at most one held
+operation. `FirstHeldSent` checks the identity of the operation dispatched when
+that open is accepted. The model abstracts the dispatch as one step; `sent` is
+not a count of network attempts or server-side applications. `Retry` models
+bounded retries while the open is pending. The model does not cover a preceding
+command, retries after dispatch, server deduplication, or inventory and stand
+validation. Client and server behavior require separate verification.

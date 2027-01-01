@@ -2456,7 +2456,7 @@ export const createMultiplayerClient = (clientContext: MultiplayerClientContext)
               : `Cannot use brewing stand: ${message.reason}`)
           }
           const operation = deferredBrewingOperation
-          const waitingForNewOpen = operation !== null && operation.kind !== 'insert'
+          const waitingForNewOpen = operation !== null
             && deferredBrewingOpen !== null
             && brewingStandKey(deferredBrewingOpen.world, deferredBrewingOpen.at) === brewingStandKey(operation.world, operation.at)
           if (message._tag === 'BrewingCommandRejected' && operation !== null && !waitingForNewOpen
