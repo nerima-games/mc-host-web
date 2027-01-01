@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Effect, Result } from 'effect'
-import { EnchantmentLevel, itemStack, position, PositionAxis, StackCount, WorldId } from '@nerima-games/mc-kernel'
+import { EnchantmentLevel, itemStack, position, PositionAxis, StackCount, VANILLA_CRAFTING_RECIPES, WorldId } from '@nerima-games/mc-kernel'
 import { durabilityForItem, emptyFurnaceState, makeWorldCommitCoordinator, SPAWN_VITALS, type ItemStack, type StorageLocation } from '@nerima-games/mc-sim'
 import {
   GAMEPLAY_ENTITIES_OWNER_ID,
@@ -117,6 +117,35 @@ const openScreen = async (mode: 'player' | 'craftingTable' | 'chest' | 'furnace'
     },
   }
 }
+
+describe('recipe placement', () => {
+  const recipe = VANILLA_CRAFTING_RECIPES.find((entry) => entry.output.item === 'oak_planks')!
+  const operation = { kind: 'place-recipe', recipeId: recipe.id, gridWidth: 2 } as const
+
+  it('returns the old local grid and moves the selected ingredient through the storage owner', async () => {
+    const screen = await openScreen('player')
+    screen.put(hotbar(0), 'dirt', 1, 'Soil')
+    screen.left(screen.harness.makeSlot('hotbar', 0))
+    screen.left(screen.harness.makeSlot('crafting-grid', 0))
+    screen.put(hotbar(1), 'oak_log', 2, 'Timber')
+    screen.harness.runtime.placeRecipe(operation)
+    expect(screen.at(hotbar(0))).toEqual(['dirt', 1, 'Soil'])
+    expect(screen.at(hotbar(1))).toEqual(['oak_log', 1, 'Timber'])
+    expect(screen.harness.runtime.snapshotWorkstationItems()?.map(({ stack, name }) => [stack.item, stack.count, name])).toEqual([['oak_log', 1, 'Timber']])
+    expect(screen.harness.runtime.inventoryInteraction.state().preview?._tag).not.toBe('NoMatch')
+  })
+
+  it('uses a multiplayer draft without modifying the server-owned inventory', async () => {
+    const screen = await openScreen('player')
+    screen.put(hotbar(0), 'oak_log', 2, 'Timber')
+    screen.harness.state.multiplayer = true
+    const before = Effect.runSync(screen.inventory.storageSnapshot)
+    screen.harness.runtime.placeRecipe(operation)
+    expect(Effect.runSync(screen.inventory.storageSnapshot)).toEqual(before)
+    expect(screen.at(hotbar(0))).toEqual(['oak_log', 2, 'Timber'])
+    expect(screen.harness.runtime.inventoryInteraction.state().grid.cells[0]).toMatchObject({ item: 'oak_log', count: 1 })
+  })
+})
 
 describe('furnace screen cursor', () => {
   it.each(['left', 'right'] as const)('places a carried stack with a %s click', async (button) => {

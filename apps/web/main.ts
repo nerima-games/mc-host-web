@@ -1649,6 +1649,7 @@ const bootGame = async (
       hostQuit.start()
     },
     onCloseScreen: () => deferToFrameBoundary(() => setInventoryOpen(false)),
+    onPlaceRecipe: (operation) => deferToFrameBoundary(() => inventoryRuntime.placeRecipe(operation)),
     creativeActions: createCreativeInventoryActions({
       inventory: world.inventory,
       copyItemMetadata,

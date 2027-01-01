@@ -1,6 +1,6 @@
 import type { RecipeTable } from '@nerima-games/mc-kernel'
 import type { Inventory } from '@nerima-games/mc-sim'
-import { createInventoryScreen, type InventoryInteractionView, type InventoryViewModel } from '@nerima-games/mx-ui'
+import { createInventoryScreen, type InventoryInteractionView, type InventoryViewModel, type RecipePlacementOperation } from '@nerima-games/mx-ui'
 import { Result } from 'effect'
 
 import { recipeBookOf } from './recipe-book'
@@ -12,8 +12,8 @@ export type PlayerInventoryScreen = {
   ) => void
 }
 
-export const createPlayerInventoryScreen = (parent: HTMLElement, onClose: () => void): PlayerInventoryScreen => {
-  const view = createInventoryScreen(document, parent, { onClose })
+export const createPlayerInventoryScreen = (parent: HTMLElement, onClose: () => void, onPlaceRecipe: (operation: RecipePlacementOperation) => void): PlayerInventoryScreen => {
+  const view = createInventoryScreen(document, parent, { onClose, recipes: { onPlaceRecipe } })
   let drawn: string | undefined
   return {
     render: ({ inventory, items, recipes }, interaction) => {

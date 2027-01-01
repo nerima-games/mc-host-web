@@ -99,6 +99,7 @@ export const createHostScreenViews = (context: {
   readonly onRespawn: () => void
   readonly onSaveQuit: () => void
   readonly onCloseScreen: () => void
+  readonly onPlaceRecipe: (operation: import('@nerima-games/mx-ui').RecipePlacementOperation) => void
   readonly creativeActions: Parameters<typeof createCreativeInventoryScreen>[1]
   readonly getLanguage: () => UiLanguage
 }): {
@@ -147,9 +148,9 @@ export const createHostScreenViews = (context: {
       if (event.target instanceof HTMLInputElement && event.key !== 'Escape' && event.key !== 'Tab') event.stopPropagation()
     })
   }
-  const inventoryView = createPlayerInventoryScreen(screenHosts.player, onCloseScreen)
+  const inventoryView = createPlayerInventoryScreen(screenHosts.player, onCloseScreen, context.onPlaceRecipe)
   const creativeView = createCreativeInventoryScreen(screenHosts.creative, creativeActions)
-  const craftingTableView = createCraftingTableView(document, screenHosts.craftingTable, { onClose: onCloseScreen })
+  const craftingTableView = createCraftingTableView(document, screenHosts.craftingTable, { onClose: onCloseScreen, recipes: { onPlaceRecipe: context.onPlaceRecipe } })
   const furnaceView = createFurnaceScreen(document, screenHosts.furnace, { furnace: { onClose: onCloseScreen } })
   const chestView = createChestStorageContainerView(document, screenHosts.chest)
   const machineView = createChestStorageMachineView(document, screenHosts.machine)

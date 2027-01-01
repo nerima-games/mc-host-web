@@ -106,3 +106,8 @@ The first must pass `NoResurrection`; the other two must violate it.
 
 Run `nix develop .#formal --command node scripts/formal/check.mjs` to check all
 configurations and the expected state counts of the passing configurations.
+The command also runs the graph conversion tests and regenerates the labeled
+`JournalAdoptionLifecycle` graph in a temporary directory. It compares the
+result with `formal/journal-adoption-lifecycle.graph.json` and fails if they
+differ. The graph retains initial states and explicitly emitted labeled edges;
+implicit stuttering steps are not added.
