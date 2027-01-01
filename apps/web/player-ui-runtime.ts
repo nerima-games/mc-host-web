@@ -6,6 +6,7 @@ import { type MutableState } from './mutable-state'
 import type { PlayerInventoryScreen } from './player-inventory-screen'
 import { recipeBookOf } from './recipe-book'
 import { recipeShortages } from './recipe-shortages'
+import { planRecipePlacement } from './recipe-placement'
 import { Brand, Effect, Option, Result, Schema } from 'effect'
 import { SoundCueId } from '@nerima-games/mc-audio'
 import {
@@ -123,6 +124,7 @@ import {
   type ChestStorageViewModel,
   type FurnaceSlotId,
   type InventoryInteractionTarget,
+  type RecipePlacementOperation,
   type UiLanguage,
 } from '@nerima-games/mx-ui'
 import type { ContainerMachineStatus } from './container-machine-status'
@@ -482,6 +484,7 @@ export type PlayerUiRuntimeContext = {
 }
 
 export type PlayerUiRuntime = {
+  readonly placeRecipe: (operation: RecipePlacementOperation) => void
   readonly snapshotWorkstationItems: () => SessionState['workstationItems']
   readonly restoreWorkstationItems: (items: SessionState['workstationItems']) => boolean
   readonly inventoryInteraction: InventoryInteractionController
@@ -2396,6 +2399,28 @@ export const createPlayerUiRuntime = (
     return taken
   }
   const previewCrafting = (): void => { Effect.runSync(inventoryInteraction.preview()) }
+  const placeRecipe = (operation: RecipePlacementOperation): void => {
+    const mode = context.getInventoryMode()
+    const state = inventoryInteraction.state()
+    if ((mode !== 'player' && mode !== 'craftingTable') || operation.gridWidth !== state.grid.width
+      || state.grid.height !== operation.gridWidth || state.inventoryCarried !== undefined || state.carried !== undefined
+      || context.hasPendingCrafting() || context.getMultiplayerInventorySelection() !== null) return
+    const recipe = context.recipeTable.find((entry) => entry.id === operation.recipeId)
+    if (recipe === undefined) return
+    const multiplayer = context.getMultiplayer()
+    const plan = planRecipePlacement(recipe, operation.gridWidth, playerStorage(), context.customNames, multiplayer ? [] : craftingInputs)
+    if (plan === undefined) return
+    if (!multiplayer) {
+      if (Result.isFailure(context.updatePlayerStorage(() => plan.storage))) return
+      context.customNames.clear()
+      for (const [key, value] of plan.names) context.customNames.set(key, value)
+      craftingInputs = [...plan.inputs]
+      context.markSessionDirty()
+    }
+    inventoryInteraction.setCraftingState(craftingGrid(state.grid, plan.inputs))
+    previewCrafting()
+    renderPlayerUi()
+  }
   const clickCraftingInput = (index: number, button: 'left' | 'right'): void => {
     if (index < 0 || index >= craftingInputs.length) return
     const carried = inventoryInteraction.state().inventoryCarried
@@ -3317,6 +3342,7 @@ export const createPlayerUiRuntime = (
   }
 
   return {
+    placeRecipe,
     snapshotWorkstationItems,
     restoreWorkstationItems,
     inventoryInteraction,

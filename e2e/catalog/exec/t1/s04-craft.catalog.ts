@@ -67,7 +67,7 @@ test('G-04 the recipe book marks available recipes and fills the grid', { tag: [
   await expect(unavailable).toHaveCount(1)
   await expect(unavailable).toHaveCSS('border-top-style', 'dashed')
   await expect(entries('craftable', /^ダイヤモンドのつるはし ×/)).toHaveCount(0)
-  await planks.first().click()
+  await planks.first().locator('[data-mx-ui="recipe-book-place"][data-grid-width="2"]').click()
   await expect(screen.locator('[data-region="crafting-grid"] [data-mx-ui="slot"][aria-label$=": オークの原木、1 個"]')).toHaveCount(1)
   await expect(screen.locator('[data-mx-ui="crafting-output"]')).toHaveAttribute('aria-label', /: オークの板材、4 個$/)
 })
