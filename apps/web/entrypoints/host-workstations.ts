@@ -161,6 +161,7 @@ export type HostWorkstationsContext = {
   readonly deferToFrameBoundary: (work: () => void) => void
   readonly sendVillagerTradeCommand: MultiplayerClientApi['sendVillagerTradeCommand']
   readonly requestBrewing: MultiplayerClientApi['requestBrewing']
+  readonly isBrewingOpenPending: MultiplayerClientApi['isBrewingOpenPending']
   readonly setPendingBrewingUse: (requestId: string, pending: PendingBrewingUse) => void
   readonly playerIsDead: () => boolean
   readonly setInventoryOpen: (open: boolean) => void
@@ -372,11 +373,14 @@ export const createHostWorkstations = (context: HostWorkstationsContext): HostWo
     }))
     const collect = host.querySelector<HTMLButtonElement>('[data-brewing-operation="collect-bottle"]')
     if (collect !== null) collect.disabled = brewing.brewProgressSecs > 0
+      && !(context.isMultiplayer() && Effect.runSync(context.isBrewingOpenPending()))
     status.textContent = state.brewingStatus
   }
 
+  let brewingSession = 0
   const setBrewingOpen = (open: boolean): void => {
     if (open && context.playerIsDead()) return
+    brewingSession += 1
     if (open && state.tradeOpen.get()) setTradeOpen(false)
     if (open && state.inventoryOpen.get()) context.setInventoryOpen(false)
     state.brewingOpen.set(open)
@@ -397,9 +401,10 @@ export const createHostWorkstations = (context: HostWorkstationsContext): HostWo
   // storage, and the result drain presents the correlated outcome.
   const dispatchBrewing = ({ _tag: action }: BrewingIntent): void => {
     const requestedBottleIndex = pressedBottleIndex
+    const session = brewingSession
     deferToFrameBoundary(() => {
       // The frame can close the stand before this runs.
-      if (!state.brewingOpen.get()) return
+      if (!state.brewingOpen.get() || session !== brewingSession) return
       if (action === 'Close') {
         setBrewingOpen(false)
         return
@@ -418,8 +423,11 @@ export const createHostWorkstations = (context: HostWorkstationsContext): HostWo
           renderBrewingUi()
           return
         }
-        const bottleIndex = bottle === undefined ? undefined
+        let bottleIndex = bottle === undefined ? undefined
           : context.readBrewing().bottles.findIndex((slot) => slot === undefined)
+        if (bottleIndex === -1 && context.isMultiplayer() && Effect.runSync(context.isBrewingOpenPending())) {
+          bottleIndex = 0
+        }
         if (bottleIndex === -1) {
           state.brewingStatus = 'Cannot insert item: Occupied'
           renderBrewingUi()
@@ -450,6 +458,10 @@ export const createHostWorkstations = (context: HostWorkstationsContext): HostWo
         return
       }
       if (action === 'CollectBottle') {
+        if (context.isMultiplayer()) {
+          Effect.runSync(context.requestBrewing({ _tag: 'collect-selection', bottleIndex: requestedBottleIndex }))
+          return
+        }
         const brewing = context.readBrewing()
         if (brewing.brewProgressSecs > 0) {
           state.brewingStatus = 'Cannot collect bottle: Brewing'
@@ -460,10 +472,6 @@ export const createHostWorkstations = (context: HostWorkstationsContext): HostWo
         if (brewing.bottles[bottleIndex] === undefined) {
           state.brewingStatus = 'Cannot collect bottle: Empty'
           renderBrewingUi()
-          return
-        }
-        if (context.isMultiplayer()) {
-          Effect.runSync(context.requestBrewing({ _tag: 'collect', bottleIndex }))
           return
         }
         const activeBrewingStandAt = state.activeBrewingStandAt

@@ -2,5 +2,6 @@
   "StaleSave.cfg": 33,
   "JournalAdoption.cfg": 1305,
   "JournalAdoptionLifecycle.cfg": 350,
-  "StaleSaveBrokenOldLoss.cfg": 14
+  "StaleSaveBrokenOldLoss.cfg": 14,
+  "BrewingPending.cfg": 40
 }

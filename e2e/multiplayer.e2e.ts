@@ -1212,6 +1212,7 @@ const withPlayerPair = async (
     blocks?: ReadonlyArray<SeededBlock>
     aliceSlot?: Readonly<{ item: string; count: number }>
     bobAt?: Readonly<{ x: number; y: number; z: number }>
+    routeAlice?: (context: BrowserContext, serverUrl: string) => Promise<void>
   }> = {},
 ): Promise<void> => {
   const stateDirectory = await mkdtemp(join(tmpdir(), 'mc-compose-multiplayer-e2e-'))
@@ -1256,8 +1257,14 @@ const withPlayerPair = async (
   const server = await startServer(stateFile, claimsFile, 'overworld', HOST_WORLD_SEED)
   const contexts: BrowserContext[] = []
   try {
-    const alice = await openPlayer(browser, 'Alice Ledger E2E', 'alice-e2e', names.alice, server.url, LEGACY_SECRETS['alice-e2e'])
-    contexts.push(alice.context)
+    const aliceContext = await browser.newContext()
+    contexts.push(aliceContext)
+    await watchQaStateChanges(aliceContext)
+    await seeded.routeAlice?.(aliceContext, server.url)
+    const alice = await openPlayer(
+      browser, 'Alice Ledger E2E', 'alice-e2e', names.alice, server.url, LEGACY_SECRETS['alice-e2e'],
+      createCreativeWorld, aliceContext,
+    )
     const bob = await openPlayer(
       browser, 'Bob Ledger E2E', 'bob-e2e', names.bob, server.url, LEGACY_SECRETS['bob-e2e'],
       createCreativeWorld, undefined, 20_000,
@@ -1379,7 +1386,6 @@ test('shows a bottle one player puts in a brewing stand to another player who op
     const brewing = alice.page.locator('#brewing-root')
     await useTargetedBlock(alice.page)
     await expect(brewing).toBeVisible()
-    // Empty once the server has described the stand and accepted the open command.
     await expect(brewing.locator('.brewing-status')).toHaveText('')
     await brewing.locator('[data-brewing-operation="insert-selected-item"]').click()
     await expect.poll(() => bottlesInStand(alice.page)).toEqual(['water_bottle', null, null])
@@ -1392,6 +1398,37 @@ test('shows a bottle one player puts in a brewing stand to another player who op
     blocks: [{ at: { x: 8, y: 66, z: 9 }, block: 'brewing_stand' }],
     aliceSlot: { item: 'water_bottle', count: 1 },
     bobAt: { x: 8.5, y: 65, z: 10.5 },
+  })
+})
+
+test('puts a bottle in a brewing stand when asked before the server answers the open command', async ({ browser }) => {
+  test.setTimeout(150_000)
+  let holding = true
+  const held: Array<() => void> = []
+  await withPlayerPair(browser, { alice: 'Alice', bob: 'Bob' }, { timeOfDay: 6_000, weather: 'clear' }, async ({ alice }) => {
+    const brewing = alice.page.locator('#brewing-root')
+    const status = brewing.locator('.brewing-status')
+    await useTargetedBlock(alice.page)
+    await expect(brewing).toBeVisible()
+    await expect.poll(() => held.length).toBeGreaterThan(0)
+    await brewing.locator('[data-brewing-operation="insert-selected-item"]').click()
+    await expect(status).toHaveText('Waiting for the multiplayer server...')
+    expect(await bottlesInStand(alice.page)).toEqual([null, null, null])
+    holding = false
+    for (const deliver of held.splice(0)) deliver()
+    await expect.poll(() => bottlesInStand(alice.page)).toEqual(['water_bottle', null, null])
+    await expect(status).toHaveText('')
+  }, {
+    blocks: [{ at: { x: 8, y: 66, z: 9 }, block: 'brewing_stand' }],
+    aliceSlot: { item: 'water_bottle', count: 1 },
+    routeAlice: (context, serverUrl) => context.routeWebSocket(serverUrl, (client) => {
+      const upstream = client.connectToServer()
+      upstream.onMessage((data) => {
+        const deliver = (): void => client.send(data)
+        if (holding && (held.length > 0 || data.toString().includes('"BrewingCommandAccepted"'))) held.push(deliver)
+        else deliver()
+      })
+    }),
   })
 })
 

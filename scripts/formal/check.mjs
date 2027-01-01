@@ -7,7 +7,7 @@ import { assertGraphFresh, parseGraph } from './graph.mjs'
 
 const formal = fileURLToPath(new URL('../../formal/', import.meta.url))
 const expected = JSON.parse(readFileSync(new URL('../../formal/expected.json', import.meta.url), 'utf8'))
-const correct = ['StaleSave.cfg', 'JournalAdoption.cfg', 'StaleSaveBrokenOldLoss.cfg', 'JournalAdoptionLifecycle.cfg']
+const correct = ['StaleSave.cfg', 'JournalAdoption.cfg', 'StaleSaveBrokenOldLoss.cfg', 'JournalAdoptionLifecycle.cfg', 'BrewingPending.cfg']
 const broken = {
   'StaleSaveBroken.cfg': 'NoRollback',
   'StaleSaveBrokenAdoption.cfg': 'NoLoss',
@@ -24,6 +24,8 @@ const broken = {
   'JournalAdoptionBrokenMatchCheckpoint.cfg': 'AdoptionMatches',
   'JournalAdoptionLateIndex.cfg': 'NoResurrection',
   'JournalAdoptionLateWrite.cfg': 'NoResurrection',
+  'BrewingPendingBroken.cfg': 'NoSendAfterCancel',
+  'BrewingPendingBrokenDrop.cfg': 'FirstHeldSent',
 }
 const configs = [...correct, ...Object.keys(broken)].sort()
 const actualConfigs = readdirSync(formal).filter((name) => name.endsWith('.cfg')).sort()
@@ -34,7 +36,10 @@ if (tests.error) throw tests.error
 if (tests.status !== 0) throw new Error(`Graph tests failed (exit ${tests.status})`)
 
 function run(config, seconds, extra = []) {
-  const module = config.startsWith('StaleSave') ? 'StaleSave.tla' : 'JournalAdoption.tla'
+  const module = config.startsWith('StaleSave') ? 'StaleSave.tla'
+    : config.startsWith('JournalAdoption') ? 'JournalAdoption.tla'
+      : config.startsWith('BrewingPending') ? 'BrewingPending.tla' : undefined
+  if (module === undefined) throw new Error(`Unknown formal module for ${config}`)
   const result = spawnSync('timeout', [String(seconds), 'tlc', '-fp', '0', '-workers', '2', ...extra, '-config', config, module], {
     cwd: formal, encoding: 'utf8', maxBuffer: 32 * 1024 * 1024,
   })
