@@ -148,6 +148,24 @@ describe('recipe placement', () => {
 })
 
 describe('furnace screen cursor', () => {
+  it('renders the multiplayer furnace inventory without interaction', async () => {
+    const screen = await openScreen('furnace')
+    screen.harness.state.multiplayer = true
+    screen.harness.runtime.renderPlayerUi()
+    expect(screen.harness.views.furnaceView.render).toHaveBeenLastCalledWith(
+      expect.anything(), expect.anything(), undefined,
+    )
+  })
+
+  it('passes the inventory interaction state to the furnace screen', async () => {
+    const screen = await openScreen('furnace')
+    expect(screen.harness.views.furnaceView.render).toHaveBeenLastCalledWith(
+      expect.anything(),
+      expect.objectContaining({ focusedSlot: 'input', status: '' }),
+      { focused: { kind: 'slot', region: 'hotbar', index: 0 }, status: '' },
+    )
+  })
+
   it.each(['left', 'right'] as const)('places a carried stack with a %s click', async (button) => {
     const screen = await openScreen('furnace')
     screen.put(hotbar(0), 'dirt', 4)

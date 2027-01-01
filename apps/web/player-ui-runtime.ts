@@ -1038,7 +1038,8 @@ export const createPlayerUiRuntime = (
         burnProgress: state.fuelTimeRemainingSecs > 0 && fuelRule !== undefined
           ? state.fuelTimeRemainingSecs / fuelRule.burnTimeSecs
           : 0,
-      }, itemNames) }, { focusedSlot: context.getFurnaceFocus(), status: context.getFurnaceStatus() })
+      }, itemNames) }, { focusedSlot: context.getFurnaceFocus(), status: context.getFurnaceStatus() },
+      context.getMultiplayer() ? undefined : interaction)
       context.inventoryParent.querySelectorAll<HTMLElement>('[data-mx-ui="slot"][role="button"]').forEach((slot) => slot.setAttribute('draggable', 'true'))
       context.inventoryParent.querySelectorAll<HTMLElement>('[data-interaction-target="furnace-slot"]').forEach((slot) => slot.setAttribute('draggable', 'true'))
       return
@@ -3125,13 +3126,20 @@ export const createPlayerUiRuntime = (
       const mode = context.getInventoryMode()
       const editable = event.target instanceof HTMLElement &&
         (event.target.isContentEditable || event.target.closest('input, textarea, select') !== null)
-      if (!editable && (mode === 'player' || mode === 'creative' || mode === 'anvil' || mode === 'enchanting')) {
+      if (!editable && (mode === 'player' || mode === 'creative' || mode === 'anvil' || mode === 'enchanting' || mode === 'furnace')) {
         const direction = event.key === 'ArrowLeft' ? 'left'
           : event.key === 'ArrowRight' ? 'right'
             : event.key === 'ArrowUp' ? 'up'
               : event.key === 'ArrowDown' ? 'down' : undefined
         const target = direction === undefined ? undefined : focusTargetForElement(event.target)
         if (target !== undefined && direction !== undefined && moveFocusTarget(context.inventoryParent, target, direction)) {
+          if (mode === 'furnace' && !context.getMultiplayer()) {
+            const focused = targetOf(context.document.activeElement)
+            if (focused !== undefined) {
+              context.setInventoryFocus(focused)
+              renderPlayerUi()
+            }
+          }
           event.preventDefault()
         }
       }
